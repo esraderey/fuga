@@ -100,9 +100,12 @@ class Atencion(nn.Module):
         if rep > 1:
             k = k.repeat_interleave(rep, dim=1)
             v = v.repeat_interleave(rep, dim=1)
+        S = k.shape[2]
+        if mascara is not None and mascara.shape[-2:] != (T, S):
+            raise ValueError(f"máscara {tuple(mascara.shape)} incompatible con (T={T}, S={S})")
+        if mascara is None and cache is not None and T > 1 and S != T:
+            mascara = torch.ones((T, S), dtype=torch.bool, device=q.device).tril(S - T)
         causal = mascara is None and (cache is None or T > 1)
-        if cache is not None and T > 1 and k.shape[2] != T:
-            raise ValueError("prefill con caché previa no soportado")
         y = F.scaled_dot_product_attention(
             q, k, v, attn_mask=mascara, is_causal=causal,
             dropout_p=self.drop if self.training else 0.0,

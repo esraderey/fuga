@@ -12,7 +12,14 @@ import torch
 
 from .interprete import ESTILOS, interpretar
 from .model import ConfigModelo, Transformer
-from .render import a_audio, a_audio_eventos, a_midi, a_midi_eventos, a_wav
+from .render import (
+    a_audio,
+    a_audio_eventos,
+    a_midi,
+    a_midi_eventos,
+    a_wav,
+    midi_a_audio_fluidsynth,
+)
 from .tokenizer import Decodificador, Vocab
 
 
@@ -56,8 +63,10 @@ def generar(model, voc: Vocab, eco: bool, prefijo: list[str] | None = None, max_
     forzar = {k: voc[v] for k, v in (forzar or {}).items()}
     ids_eco = {voc["ECO"], voc["ECOR"]}
     t = 0
-    ult = None
     lg = None
+    pend_ids: list[int] = []
+    pend_t: list[int] = []
+    pend_compas: list[int] = []
     while not dec.fin and t < max_tokens:
         perm = dec.permitidos()
         if not perm:
@@ -68,11 +77,20 @@ def generar(model, voc: Vocab, eco: bool, prefijo: list[str] | None = None, max_
                 raise ValueError(f"prefijo inválido en {voc.itos[i]}")
         elif dec.fase in forzar:
             i = forzar[dec.fase]
+            if i not in perm:
+                raise ValueError(f"token forzado {voc.itos[i]} inválido en fase {dec.fase}")
         elif len(perm) == 1:
             i = perm[0]
         elif t == 0:
             i = voc["<bos>"]
         else:
+            if lg is None:
+                ids_b = torch.tensor([pend_ids], dtype=torch.long, device=dev)
+                pos_b = torch.tensor([[pend_t, pend_compas]], dtype=torch.long, device=dev)
+                lg = model(ids_b, pos_b, caches)[0, -1].float().cpu()
+                pend_ids.clear()
+                pend_t.clear()
+                pend_compas.clear()
             x = lg / max(temperatura, 1e-4)
             mask = torch.full_like(x, float("-inf"))
             mask[perm] = 0.0
@@ -89,10 +107,11 @@ def generar(model, voc: Vocab, eco: bool, prefijo: list[str] | None = None, max_
             i = int(torch.multinomial(p / p.sum(), 1, generator=g))
             if i == voc["BAR"] and dec.bar + 1 >= max_compases:
                 i = voc["<eos>"]          # tope: cerrar tras completar el último compás
+            lg = None
         dec.paso(i)
-        ult = i
-        pos = torch.tensor([[[t], [dec.bar + 1]]], device=dev)
-        lg = model(torch.tensor([[ult]], device=dev), pos, caches)[0, -1].float().cpu()
+        pend_ids.append(i)
+        pend_t.append(t)
+        pend_compas.append(dec.bar + 1)
         t += 1
     return dec
 
@@ -108,6 +127,8 @@ def main(argv=None):
     ap.add_argument("--sesgo_eco", type=float, default=0.0)
     ap.add_argument("--prefijo", default="", help="tokens separados por espacio, p. ej. '<bos> STY_bach KEY_7_major TEMPO_6'")
     ap.add_argument("--wav", action="store_true")
+    ap.add_argument("--soundfont", default="", help="ruta a .sf2/.sf3 para renderizar WAV con FluidSynth en lugar de síntesis aditiva")
+    ap.add_argument("--fluidsynth", default="", help="ruta opcional al binario fluidsynth")
     ap.add_argument("--device", default="cpu", help="cpu | cuda; con modelos nano la CPU es más rápida token a token")
     ap.add_argument("--interpretar", default="", choices=["", *ESTILOS],
                     help="además del render plano, escribe la ejecución expresiva con ese estilo (fuga.interprete)")
@@ -125,14 +146,18 @@ def main(argv=None):
         if notas:
             a_midi(notas, base + ".mid", tempo_bpm=dec.tempo)
             if a.wav:
-                a_wav(a_audio(notas, tempo_bpm=dec.tempo), base + ".wav")
+                y_plano = (midi_a_audio_fluidsynth(base + ".mid", a.soundfont, reverb=False, ejecutable=a.fluidsynth)
+                           if a.soundfont else a_audio(notas, tempo_bpm=dec.tempo))
+                a_wav(y_plano, base + ".wav")
             if a.interpretar:
                 inicios = list(dec.inicios)
                 largos = [y - x for x, y in zip(inicios, inicios[1:], strict=False)] + [dec.bl]
                 it = interpretar(notas, inicios, largos, tempo_bpm=dec.tempo, estilo=ESTILOS[a.interpretar], semilla=k)
                 a_midi_eventos(it.eventos, f"{base}_{a.interpretar}.mid")
                 if a.wav:
-                    a_wav(a_audio_eventos(it.eventos, semilla=k), f"{base}_{a.interpretar}.wav")
+                    y_it = (midi_a_audio_fluidsynth(f"{base}_{a.interpretar}.mid", a.soundfont, reverb=True, ejecutable=a.fluidsynth)
+                            if a.soundfont else a_audio_eventos(it.eventos, semilla=k))
+                    a_wav(y_it, f"{base}_{a.interpretar}.wav")
         resumen.append({"muestra": k, "notas": len(notas), "compases": dec.bar + 1, "tonica": dec.tonica_abs,
                         "modo": dec.modo, "tempo": round(dec.tempo)})
         print(resumen[-1], flush=True)

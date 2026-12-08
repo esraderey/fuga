@@ -6,6 +6,11 @@ En los dos MIDI una tecla no vuelve a atacar mientras suena: dos ataques de la m
 y el off de una nota no pasa del siguiente on de esa tecla (a igual tick, el off va antes que el on)."""
 from __future__ import annotations
 
+import glob
+import os
+import shutil
+import subprocess
+import tempfile
 import wave
 
 import numpy as np
@@ -174,3 +179,122 @@ def a_wav(y: np.ndarray, ruta: str, sr: int = SR):
         w.setsampwidth(2)
         w.setframerate(sr)
         w.writeframes(pcm.tobytes())
+
+
+def _resolver_binario(candidato: str) -> str | None:
+    if os.path.isfile(candidato):
+        return candidato
+    return shutil.which(candidato)
+
+
+def buscar_fluidsynth(ejecutable: str = "") -> str:
+    """Localiza el binario de FluidSynth: argumento explícito, FUGA_FLUIDSYNTH, PATH o carpeta local de herramientas."""
+    if ejecutable:
+        res = _resolver_binario(ejecutable)
+        if res:
+            return res
+        raise FileNotFoundError(f"no existe el ejecutable fluidsynth: {ejecutable}")
+    env_fs = os.environ.get("FUGA_FLUIDSYNTH", "").strip()
+    if env_fs:
+        res = _resolver_binario(env_fs)
+        if res:
+            return res
+        raise FileNotFoundError(f"no existe el ejecutable fluidsynth en FUGA_FLUIDSYNTH: {env_fs}")
+    en_path = shutil.which("fluidsynth")
+    if en_path:
+        return en_path
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    patron = os.path.join(raiz, "data", "fma_e1", "tools", "fluidsynth", "*", "bin", "fluidsynth*")
+    for p in sorted(glob.glob(patron)):
+        if os.path.isfile(p) and os.path.basename(p).lower() in ("fluidsynth.exe", "fluidsynth"):
+            return p
+    raise FileNotFoundError("no se encontró fluidsynth en PATH ni en FUGA_FLUIDSYNTH")
+
+
+def leer_wav(ruta: str) -> tuple[np.ndarray, int]:
+    """Lee un WAV PCM de 16 bits y lo devuelve como (float32 mono en [-1, 1], sr)."""
+    with wave.open(ruta, "rb") as w:
+        ch = w.getnchannels()
+        sw = w.getsampwidth()
+        sr = w.getframerate()
+        n = w.getnframes()
+        crudo = w.readframes(n)
+    if sw != 2:
+        raise ValueError(f"se esperaba WAV PCM de 16 bits (sampwidth=2), llegó {sw}")
+    y = np.frombuffer(crudo, dtype="<i2").astype(np.float32) / 32768.0
+    if ch > 1:
+        y = y.reshape(-1, ch).mean(axis=1)
+    return y.astype(np.float32), sr
+
+
+def midi_a_audio_fluidsynth(
+    ruta_midi: str,
+    soundfont: str,
+    sr: int = SR,
+    ganancia: float = 0.8,
+    reverb: bool = True,
+    chorus: bool = False,
+    ejecutable: str = "",
+    normalizar: float = 0.9,
+) -> np.ndarray:
+    """Renderiza un archivo MIDI usando FluidSynth y un SoundFont (.sf2/.sf3) a float32 mono."""
+    if not os.path.isfile(ruta_midi):
+        raise FileNotFoundError(f"no existe el archivo MIDI: {ruta_midi}")
+    if not os.path.isfile(soundfont):
+        raise FileNotFoundError(f"no existe el SoundFont: {soundfont}")
+    fs = buscar_fluidsynth(ejecutable)
+    with tempfile.TemporaryDirectory() as tmp:
+        wav_tmp = os.path.join(tmp, "render.wav")
+        cmd = [
+            fs, "-ni", "-q", "-F", wav_tmp, "-r", str(sr), "-O", "s16", "-T", "wav",
+            "-g", str(ganancia),
+            "-o", f"synth.reverb.active={1 if reverb else 0}",
+            "-o", f"synth.chorus.active={1 if chorus else 0}",
+            soundfont, ruta_midi,
+        ]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        if r.returncode != 0 or not os.path.isfile(wav_tmp):
+            msg = (r.stderr or r.stdout or "").strip()[-400:]
+            raise RuntimeError(f"fluidsynth falló (rc={r.returncode}): {msg}")
+        y, _ = leer_wav(wav_tmp)
+    if normalizar > 0:
+        pico = float(np.abs(y).max()) if y.size else 0.0
+        if pico > 0:
+            y = (y / pico * normalizar).astype(np.float32)
+    return y
+
+
+def a_audio_fluidsynth(
+    notas,
+    soundfont: str,
+    tpq: int = 12,
+    tempo_bpm: float = 90.0,
+    programas=None,
+    sr: int = SR,
+    reverb: bool = False,
+    ejecutable: str = "",
+) -> np.ndarray:
+    """Renderiza notas cuantizadas [(on, dur, pitch, parte)] vía FluidSynth."""
+    if not notas:
+        return np.zeros(sr, dtype=np.float32)
+    with tempfile.TemporaryDirectory() as tmp:
+        mid_tmp = os.path.join(tmp, "pieza.mid")
+        a_midi(notas, mid_tmp, tpq=tpq, tempo_bpm=tempo_bpm, programas=programas)
+        return midi_a_audio_fluidsynth(mid_tmp, soundfont, sr=sr, reverb=reverb, ejecutable=ejecutable)
+
+
+def a_audio_eventos_fluidsynth(
+    eventos,
+    soundfont: str,
+    programas=None,
+    sr: int = SR,
+    reverb: bool = True,
+    ejecutable: str = "",
+) -> np.ndarray:
+    """Renderiza eventos expresivos [(t0_s, dur_s, pitch, vel, parte)] vía FluidSynth."""
+    if not eventos:
+        return np.zeros(sr, dtype=np.float32)
+    with tempfile.TemporaryDirectory() as tmp:
+        mid_tmp = os.path.join(tmp, "eventos.mid")
+        a_midi_eventos(eventos, mid_tmp, programas=programas)
+        return midi_a_audio_fluidsynth(mid_tmp, soundfont, sr=sr, reverb=reverb, ejecutable=ejecutable)

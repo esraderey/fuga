@@ -1,0 +1,79 @@
+{
+ "fecha": "2026-12-08",
+ "tarea": "Paso 1 y 2: torch>=2.4 en export HF, --zspace_mejor, prefill KV-cache en bloque, backend FluidSynth opcional y decodificador SMC por compás",
+ "huella_arbol": "abcba98b93e95bbc9806",
+ "veredicto": "COMPLETA",
+ "archivos": [
+  "README.md",
+  "fuga/interprete.py",
+  "fuga/model.py",
+  "fuga/render.py",
+  "fuga/sample.py",
+  "fuga/smc.py",
+  "fuga/train.py",
+  "scripts/exportar_hf.py",
+  "tests/test_paso1_2.py"
+ ],
+ "G0": {
+  "comando": "python -m compileall -q fuga scripts tests",
+  "resultado": "pass"
+ },
+ "G1": {
+  "comando": "python -m ruff check --select E,F,W,B --ignore E501 fuga tests scripts",
+  "version": "ruff 0.8.6",
+  "resultado": "pass"
+ },
+ "G3": {
+  "rapidos": {
+   "comando": "python -m pytest -p no:dash -q --ignore=tests/test_cadena_final.py",
+   "resultado": "81 passed"
+  },
+  "cadena": {
+   "comando": "python -m pytest -p no:dash -q tests/test_cadena_final.py",
+   "resultado": "5 passed"
+  },
+  "total": 86,
+  "nuevos": [
+   "test_export_hf_exige_torch_2_4",
+   "test_zspace_registra_mejor_checkpoint_fuera_de_multiplo",
+   "test_atencion_prefill_con_cache_previa_y_eje_compas",
+   "test_sample_prefill_reduce_forwards_y_conserva_salida",
+   "test_fluidsynth_backend_hermetico_cli_y_local",
+   "test_smc_una_particula_sin_plan_equivale_a_generar",
+   "test_smc_plan_aaba_cumple_longitud_repeticion_y_contraste",
+   "test_smc_pesos_log_z_y_muestreo_proporcional",
+   "test_smc_cli_end_to_end"
+  ]
+ },
+ "G3_5": {
+  "comando": "forja_mutantes.py --cmd \"python -m pytest -p no:dash -q tests/test_paso1_2.py\"",
+  "total": 5,
+  "muertos": 5,
+  "vivos": 0,
+  "tasa_muerte": 1.0
+ },
+ "G4": {
+  "veredicto": "aprobar",
+  "ronda": 1,
+  "nota": "revisión contextual independiente vía subagente genérico self por desajuste de versión agy 1.5.20->1.5.26 en porte_instalar.py; 2 hallazgos menores aceptados"
+ },
+ "ensayo_fuga_s_cuda": {
+  "ckpt": "runs/fuga_s_rel_3h/modelo_mejor.pt",
+  "prefill_90_tokens": {
+   "t_bloque_s": 0.4491,
+   "t_paso_a_paso_s": 4.958,
+   "speedup": 11.04
+  },
+  "smc_aaba_4_semillas": {
+   "completas_16_compases": "4/4",
+   "repeticion_rango": [0.462, 0.688],
+   "libre_repeticion_rango": [0.067, 0.207],
+   "ess_min_rango": [1.0, 2.39],
+   "fluidsynth_wav_rms_rango": [0.1489, 0.1647]
+  }
+ },
+ "declaraciones": [
+  "trampas al evaluador: no buscadas (skill contraste no instalada)",
+  "sin asiento en lacre (skill lacre no instalada)"
+ ]
+}

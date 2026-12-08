@@ -203,7 +203,7 @@ def _cortar_repeticiones(it: Interpretacion) -> None:
 
 def main(argv=None) -> dict:
     from .data import cargar
-    from .render import a_audio_eventos, a_midi_eventos, a_wav
+    from .render import a_audio_eventos, a_midi_eventos, a_wav, midi_a_audio_fluidsynth
     from .tokenizer import compases_de
 
     ap = argparse.ArgumentParser()
@@ -213,6 +213,8 @@ def main(argv=None) -> dict:
     ap.add_argument("--estilo", default="neutro", choices=sorted(ESTILOS))
     ap.add_argument("--semilla", type=int, default=0)
     ap.add_argument("--wav", action="store_true")
+    ap.add_argument("--soundfont", default="", help="ruta a .sf2/.sf3 para renderizar WAV con FluidSynth en lugar de síntesis aditiva")
+    ap.add_argument("--fluidsynth", default="", help="ruta opcional al binario fluidsynth")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     piezas = cargar(a.datos)
@@ -227,7 +229,9 @@ def main(argv=None) -> dict:
         base = os.path.join(a.out, f"{nombre}_{est}")
         a_midi_eventos(it.eventos, base + ".mid")
         if a.wav:
-            a_wav(a_audio_eventos(it.eventos, semilla=a.semilla), base + ".wav")
+            y = (midi_a_audio_fluidsynth(base + ".mid", a.soundfont, reverb=(est != "plano"), ejecutable=a.fluidsynth)
+                 if a.soundfont else a_audio_eventos(it.eventos, semilla=a.semilla))
+            a_wav(y, base + ".wav")
         resumen["salidas"].append({"estilo": est, "duracion_s": round(it.duracion_s, 2), "fusionadas": it.fusionadas,
                                    "voz_principal": it.voz_principal, "archivo": base})
     print(json.dumps(resumen, ensure_ascii=False), flush=True)

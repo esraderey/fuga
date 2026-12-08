@@ -269,7 +269,7 @@ def main(argv=None) -> str:
     for src in glob.glob(os.path.join(raiz, "fuga", "*.py")):
         shutil.copy2(src, destino)
     with open(os.path.join(a.out, "requirements.txt"), "w", encoding="utf-8") as f:
-        f.write("torch>=2.1\nnumpy\nmido\nsafetensors\n")
+        f.write("torch>=2.4\nnumpy\nmido\nsafetensors\n")
     if os.path.exists(os.path.join(raiz, "LICENSE")):
         shutil.copy2(os.path.join(raiz, "LICENSE"), os.path.join(a.out, "LICENSE"))
     copiadas = []

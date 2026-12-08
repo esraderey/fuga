@@ -15,7 +15,7 @@ Licencia MIT.
 
 ```bash
 pip install -e ".[corpus,dev]"   # corpus = music21 (extracción y juez tonal); dev = pytest y ruff
-pytest -q                        # 55 tests; dos de ellos solo corren con CUDA
+pytest -q                        # 86 tests; dos de ellos solo corren con CUDA
 ```
 
 Requisitos: Python ≥ 3.10, torch ≥ 2.4 (usa `F.rms_norm`), numpy, mido. El paquete, los tests y los scripts corren en
@@ -36,6 +36,13 @@ python -m fuga.train --datos data/corpus_pd.jsonl --modo eco_rel --preset nano -
 
 # generar MIDI + WAV; --sesgo_eco sube o baja la repetición; --interpretar añade la ejecución expresiva
 python -m fuga.sample --ckpt runs/eco_rel/modelo.pt --n 4 --compases 16 --sesgo_eco 1.5 --wav --interpretar neutro --out muestras/
+
+# renderizar WAV con FluidSynth y un SoundFont permisivo (opcional; por defecto usa síntesis aditiva)
+python -m fuga.sample --ckpt runs/eco_rel/modelo.pt --n 4 --compases 16 --wav --interpretar romantico \
+  --soundfont data/fma_e1/tools/soundfont/MuseScore_General.sf3 --out muestras/
+
+# generación con control formal por compás (SMC sincronizado en BAR, p. ej. forma AABA en 16 compases)
+python -m fuga.smc --ckpt runs/eco_rel/modelo.pt --plan AABA --compases_seccion 4 --particulas 8 --cadencia_final --wav --out muestras/
 
 # interpretar una pieza del corpus (plano y con estilo) para comparar
 python -m fuga.interprete --datos data/corpus_pd.jsonl --indice 100 --estilo romantico --wav --out muestras/
@@ -110,13 +117,14 @@ corta (`render.a_audio_eventos`). El refinador neuronal de timbre (PxT) se propo
 - `mido` es dependencia obligatoria (MIDI); `music21` solo hace falta para extraer el corpus y para el juez tonal del
   ensayo.
 - El entrenamiento por `--pasos` es reproducible; `--minutos` depende de la carga de la máquina.
-- `.gitignore` excluye datos, cachés, pesos y WAV regenerables. El árbol aún no es un repositorio git.
+- `.gitignore` excluye datos, cachés, pesos y WAV regenerables.
 
 ## Checkpoints periódicos (Z-Space) y publicación en Hugging Face
 
 ```bash
 # cada 500 pasos guarda una versión bf16 sin pérdida en un almacén Z-Space (deltas XOR+zstd; requiere z-space-core)
-python -m fuga.train ... --guardar_mejor --guardar_cada 500 --out runs/x
+# añade --zspace_mejor para guardar también en Z-Space cada nuevo modelo_mejor.pt fuera de múltiplos
+python -m fuga.train ... --guardar_mejor --guardar_cada 500 --zspace_mejor --out runs/x
 python -m fuga.zcheckpoints --raiz runs/x/zspace                 # lista versiones y tamaño frente a torch.save
 python -m fuga.zcheckpoints --raiz runs/x/zspace --exportar 3000 # .pt normal de FUGA con los pesos de ese paso
 python -m fuga.train ... --inicial runs/x/zspace/paso_3000.pt    # arranque en caliente (el optimizador empieza de cero)

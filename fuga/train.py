@@ -95,6 +95,8 @@ def main(argv=None) -> dict:
                     help="pasos entre checkpoints periodicos en un almacen Z-Space (0 = no); requiere z-space-core")
     ap.add_argument("--zspace", default="", help="raiz del almacen Z-Space (por defecto <out>/zspace)")
     ap.add_argument("--zspace_dtype", choices=["bf16", "fp32"], default="bf16")
+    ap.add_argument("--zspace_mejor", action="store_true",
+                    help="guarda también en Z-Space cada nuevo modelo_mejor.pt aunque el paso no sea múltiplo de --guardar_cada")
     ap.add_argument("--inicial", default="", help="checkpoint .pt del que partir (arranque en caliente; el optimizador empieza de cero)")
     a = ap.parse_args(argv)
     assert a.minutos or a.pasos, "fija --minutos o --pasos"
@@ -186,6 +188,7 @@ def main(argv=None) -> dict:
                 log["curva"].append({"paso": paso, "t": round(time.time() - t_ini, 1),
                                      "tokens": tok_vistos, "loss": round(loss.item(), 4)})
                 print(f"paso {paso} f={f:.2f} loss={loss.item():.4f} tok={tok_vistos}", flush=True)
+            nuevo_mejor = False
             if a.eval_cada and paso % a.eval_cada == 0:
                 v = bits_por_nota(model, ev[:200])
                 log["val"].append({"paso": paso, **v})
@@ -194,7 +197,8 @@ def main(argv=None) -> dict:
                     mejor_bpn = v["bits_por_nota"]
                     log["mejor"] = {"paso": paso, **v}
                     guardar_modelo(model, c, estilos, a.modo, os.path.join(a.out, "modelo_mejor.pt"))
-            if almacen is not None and paso % a.guardar_cada == 0:
+                    nuevo_mejor = True
+            if almacen is not None and (paso % a.guardar_cada == 0 or (a.zspace_mejor and nuevo_mejor)):
                 t_z = time.time()
                 v_z = almacen.guardar(model.state_dict(), paso,
                                       {"config": config_guardable(c), "estilos": estilos, "modo": a.modo})
@@ -205,7 +209,7 @@ def main(argv=None) -> dict:
     print("FINAL", json.dumps(log["final"]), flush=True)
     guardar_modelo(model, c, estilos, a.modo, os.path.join(a.out, "modelo.pt"))
     if almacen is not None:
-        if paso % a.guardar_cada:          # ultima version = modelo final, aunque el paso no sea multiplo
+        if not almacen.versiones or almacen.versiones[-1]["paso"] != paso:          # ultima version = modelo final
             almacen.guardar(model.state_dict(), paso, {"config": config_guardable(c), "estilos": estilos, "modo": a.modo})
         almacen.cerrar()
     with open(os.path.join(a.out, "log.json"), "w") as fo:
