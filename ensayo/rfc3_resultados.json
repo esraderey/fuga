@@ -1,0 +1,1018 @@
+{
+  "prerregistro": "ensayo/prerregistro_rfc3.md",
+  "semilla": 20261208,
+  "E3_0": {
+    "n_ref": 500,
+    "n_eval": 500,
+    "duracion_s": 155.23,
+    "violaciones_monotonia": 0,
+    "umbrales_q95": {
+      "ECH": 2.1455052923008817,
+      "C64_C0": 0.4230292453845022,
+      "SSM_lag": 1.5453698560760347
+    },
+    "eval_fpr_q95": {
+      "ECH": 0.046,
+      "C64_C0": 0.082,
+      "SSM_lag": 0.042
+    },
+    "destructores": {
+      "D1": {
+        "ECH": {
+          "auc_knn": 0.719384,
+          "auc_rbf": 0.74104,
+          "fpr_q95": 0.244,
+          "mmd2": 0.23379118725504144,
+          "mmd2_p": 0.004975124378109453
+        },
+        "C64_C0": {
+          "auc_knn": 0.90228,
+          "auc_rbf": 0.805684,
+          "fpr_q95": 0.674,
+          "mmd2": 0.3508108449283732,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_lag": {
+          "auc_knn": 0.38958,
+          "auc_rbf": 0.388496,
+          "fpr_q95": 0.014,
+          "mmd2": 0.013861908120138544,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_direccional": {
+          "auc_menor_es_anomalo": 0.554656,
+          "media_eval": 0.46554483385409345,
+          "media_destruido": 0.4401573967612245
+        },
+        "delta_auc_ech_vs_c64": {
+          "delta_auc": -0.18289599999999995,
+          "ic95": [
+            -0.20742769999999994,
+            -0.15891319999999995
+          ]
+        },
+        "delta_auc_rbf_ech_vs_c64": {
+          "delta_auc": -0.06464399999999992,
+          "ic95": [
+            -0.07594959999999991,
+            -0.05459830000000009
+          ]
+        }
+      },
+      "D2": {
+        "ECH": {
+          "auc_knn": 0.901232,
+          "auc_rbf": 0.741268,
+          "fpr_q95": 0.596,
+          "mmd2": 0.23192004871028804,
+          "mmd2_p": 0.004975124378109453
+        },
+        "C64_C0": {
+          "auc_knn": 0.730584,
+          "auc_rbf": 0.66624,
+          "fpr_q95": 0.444,
+          "mmd2": 0.16282396152825096,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_lag": {
+          "auc_knn": 0.693964,
+          "auc_rbf": 0.832448,
+          "fpr_q95": 0.296,
+          "mmd2": 0.22151237432410997,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_direccional": {
+          "auc_menor_es_anomalo": 0.375884,
+          "media_eval": 0.46554483385409345,
+          "media_destruido": 0.5385920750244305
+        },
+        "delta_auc_ech_vs_c64": {
+          "delta_auc": 0.17064800000000002,
+          "ic95": [
+            0.14218389999999997,
+            0.19700619999999996
+          ]
+        },
+        "delta_auc_rbf_ech_vs_c64": {
+          "delta_auc": 0.07502799999999998,
+          "ic95": [
+            0.05967139999999995,
+            0.09463890000000005
+          ]
+        }
+      },
+      "D3": {
+        "ECH": {
+          "auc_knn": 0.885928,
+          "auc_rbf": 0.816608,
+          "fpr_q95": 0.63,
+          "mmd2": 0.36151420142393664,
+          "mmd2_p": 0.004975124378109453
+        },
+        "C64_C0": {
+          "auc_knn": 0.956092,
+          "auc_rbf": 0.874268,
+          "fpr_q95": 0.874,
+          "mmd2": 0.4795184894238511,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_lag": {
+          "auc_knn": 0.540692,
+          "auc_rbf": 0.55416,
+          "fpr_q95": 0.114,
+          "mmd2": 0.17557104991168027,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_direccional": {
+          "auc_menor_es_anomalo": 0.805532,
+          "media_eval": 0.46554483385409345,
+          "media_destruido": 0.30200383427549105
+        },
+        "delta_auc_ech_vs_c64": {
+          "delta_auc": -0.070164,
+          "ic95": [
+            -0.08517400000000003,
+            -0.05584170000000001
+          ]
+        },
+        "delta_auc_rbf_ech_vs_c64": {
+          "delta_auc": -0.057660000000000045,
+          "ic95": [
+            -0.0658456,
+            -0.04859479999999997
+          ]
+        }
+      },
+      "D4": {
+        "ECH": {
+          "auc_knn": 0.44512,
+          "auc_rbf": 0.509352,
+          "fpr_q95": 0.026,
+          "mmd2": 0.04803797365927709,
+          "mmd2_p": 0.004975124378109453
+        },
+        "C64_C0": {
+          "auc_knn": 0.608036,
+          "auc_rbf": 0.561136,
+          "fpr_q95": 0.13,
+          "mmd2": 0.07967743870416011,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_lag": {
+          "auc_knn": 0.420828,
+          "auc_rbf": 0.430128,
+          "fpr_q95": 0.01,
+          "mmd2": 0.017727909584380752,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_direccional": {
+          "auc_menor_es_anomalo": 0.576052,
+          "media_eval": 0.46554483385409345,
+          "media_destruido": 0.4299022976827544
+        },
+        "delta_auc_ech_vs_c64": {
+          "delta_auc": -0.162916,
+          "ic95": [
+            -0.19980980000000004,
+            -0.12246700000000003
+          ]
+        },
+        "delta_auc_rbf_ech_vs_c64": {
+          "delta_auc": -0.05178399999999994,
+          "ic95": [
+            -0.06752759999999992,
+            -0.036751800000000015
+          ]
+        }
+      },
+      "D5": {
+        "ECH": {
+          "auc_knn": 0.456112,
+          "auc_rbf": 0.47338,
+          "fpr_q95": 0.028,
+          "mmd2": 0.006282012737808262,
+          "mmd2_p": 0.004975124378109453
+        },
+        "C64_C0": {
+          "auc_knn": 0.507904,
+          "auc_rbf": 0.480272,
+          "fpr_q95": 0.074,
+          "mmd2": 0.007466197684561804,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_lag": {
+          "auc_knn": 0.469632,
+          "auc_rbf": 0.459452,
+          "fpr_q95": 0.03,
+          "mmd2": 0.007394522771608125,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_direccional": {
+          "auc_menor_es_anomalo": 0.558652,
+          "media_eval": 0.46554483385409345,
+          "media_destruido": 0.4371336349393041
+        },
+        "delta_auc_ech_vs_c64": {
+          "delta_auc": -0.051792000000000005,
+          "ic95": [
+            -0.09679249999999998,
+            -0.010359899999999997
+          ]
+        },
+        "delta_auc_rbf_ech_vs_c64": {
+          "delta_auc": -0.006891999999999954,
+          "ic95": [
+            -0.02138649999999996,
+            0.008455399999999958
+          ]
+        }
+      },
+      "D6": {
+        "ECH": {
+          "auc_knn": 0.582998,
+          "auc_rbf": 0.522614,
+          "fpr_q95": 0.094,
+          "mmd2": 0.04840621835087666,
+          "mmd2_p": 0.004975124378109453
+        },
+        "C64_C0": {
+          "auc_knn": 0.594662,
+          "auc_rbf": 0.53009,
+          "fpr_q95": 0.22,
+          "mmd2": 0.06214531219499908,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_lag": {
+          "auc_knn": 0.491862,
+          "auc_rbf": 0.39131,
+          "fpr_q95": 0.026,
+          "mmd2": 0.024531553989692645,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_direccional": {
+          "auc_menor_es_anomalo": 0.596942,
+          "media_eval": 0.46554483385409345,
+          "media_destruido": 0.42245697263138876
+        },
+        "delta_auc_ech_vs_c64": {
+          "delta_auc": -0.011664000000000008,
+          "ic95": [
+            -0.047185799999999986,
+            0.02588820000000002
+          ]
+        },
+        "delta_auc_rbf_ech_vs_c64": {
+          "delta_auc": -0.007475999999999927,
+          "ic95": [
+            -0.020960399999999973,
+            0.005735799999999957
+          ]
+        }
+      },
+      "D7": {
+        "ECH": {
+          "auc_knn": 0.99844,
+          "auc_rbf": 0.946804,
+          "fpr_q95": 1.0,
+          "mmd2": 0.7214255506390364,
+          "mmd2_p": 0.004975124378109453
+        },
+        "C64_C0": {
+          "auc_knn": 0.99758,
+          "auc_rbf": 0.993364,
+          "fpr_q95": 1.0,
+          "mmd2": 1.1304083363971738,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_lag": {
+          "auc_knn": 0.9757,
+          "auc_rbf": 0.913392,
+          "fpr_q95": 0.816,
+          "mmd2": 0.39792509115735886,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_direccional": {
+          "auc_menor_es_anomalo": 0.142676,
+          "media_eval": 0.46554483385409345,
+          "media_destruido": 0.6633662152086941
+        },
+        "delta_auc_ech_vs_c64": {
+          "delta_auc": 0.0008599999999999719,
+          "ic95": [
+            -0.000924100000000036,
+            0.002924200000000038
+          ]
+        },
+        "delta_auc_rbf_ech_vs_c64": {
+          "delta_auc": -0.046560000000000046,
+          "ic95": [
+            -0.05822580000000005,
+            -0.03624680000000006
+          ]
+        }
+      }
+    },
+    "transformaciones": {
+      "T1": {
+        "ECH": {
+          "auc_knn": 0.5,
+          "fpr_q95": 0.046,
+          "mmd2": -0.0018288763273328623,
+          "mmd2_p": 1.0
+        },
+        "C64_C0": {
+          "auc_knn": 0.5,
+          "fpr_q95": 0.082,
+          "mmd2": -0.0017820268569594955,
+          "mmd2_p": 1.0
+        },
+        "SSM_lag": {
+          "auc_knn": 0.5,
+          "fpr_q95": 0.042,
+          "mmd2": -0.0014302783378270512,
+          "mmd2_p": 1.0
+        }
+      },
+      "T2": {
+        "ECH": {
+          "auc_knn": 0.499958,
+          "fpr_q95": 0.044,
+          "mmd2": -0.0018284765656428892,
+          "mmd2_p": 1.0
+        },
+        "C64_C0": {
+          "auc_knn": 0.500214,
+          "fpr_q95": 0.084,
+          "mmd2": -0.001781740359915629,
+          "mmd2_p": 1.0
+        },
+        "SSM_lag": {
+          "auc_knn": 0.500022,
+          "fpr_q95": 0.042,
+          "mmd2": -0.0014302783378270512,
+          "mmd2_p": 1.0
+        }
+      },
+      "T3": {
+        "ECH": {
+          "auc_knn": 0.499644,
+          "fpr_q95": 0.046,
+          "mmd2": -0.0018282707878112259,
+          "mmd2_p": 1.0
+        },
+        "C64_C0": {
+          "auc_knn": 0.49852,
+          "fpr_q95": 0.078,
+          "mmd2": -0.0017815532708544968,
+          "mmd2_p": 1.0
+        },
+        "SSM_lag": {
+          "auc_knn": 0.500026,
+          "fpr_q95": 0.042,
+          "mmd2": -0.001430343327784911,
+          "mmd2_p": 1.0
+        }
+      },
+      "T4": {
+        "ECH": {
+          "auc_knn": 0.49664,
+          "fpr_q95": 0.056,
+          "mmd2": 0.0006721020948512457,
+          "mmd2_p": 0.21393034825870647
+        },
+        "C64_C0": {
+          "auc_knn": 0.48278,
+          "fpr_q95": 0.098,
+          "mmd2": -0.0011121137978609141,
+          "mmd2_p": 0.8756218905472637
+        },
+        "SSM_lag": {
+          "auc_knn": 0.522236,
+          "fpr_q95": 0.044,
+          "mmd2": 0.06907121967591445,
+          "mmd2_p": 0.004975124378109453
+        }
+      },
+      "T5": {
+        "ECH": {
+          "auc_knn": 0.578206,
+          "fpr_q95": 0.098,
+          "mmd2": 0.006085039040733209,
+          "mmd2_p": 0.014925373134328358
+        },
+        "C64_C0": {
+          "auc_knn": 0.638036,
+          "fpr_q95": 0.246,
+          "mmd2": 0.010045125275093492,
+          "mmd2_p": 0.004975124378109453
+        },
+        "SSM_lag": {
+          "auc_knn": 0.46924,
+          "fpr_q95": 0.04,
+          "mmd2": 0.0003587075164592779,
+          "mmd2_p": 0.2537313432835821
+        }
+      },
+      "T6": {
+        "ECH": {
+          "auc_knn": 0.5,
+          "fpr_q95": 0.046,
+          "mmd2": -0.0018288763273328623,
+          "mmd2_p": 1.0
+        },
+        "C64_C0": {
+          "auc_knn": 0.5,
+          "fpr_q95": 0.082,
+          "mmd2": -0.0017820268569594955,
+          "mmd2_p": 1.0
+        },
+        "SSM_lag": {
+          "auc_knn": 0.5,
+          "fpr_q95": 0.042,
+          "mmd2": -0.0014302783378270512,
+          "mmd2_p": 1.0
+        }
+      }
+    },
+    "veredictos": {
+      "KE1": false,
+      "KE2": true,
+      "KE3": false,
+      "KE4": true
+    }
+  },
+  "E2_0": {
+    "n_train_indexadas": 14102,
+    "n_test_humano": 478,
+    "n_muestras_midi": 36,
+    "duracion_s": 18.18,
+    "control_positivo": {
+      "n": 16,
+      "lambdas_inv": [
+        123,
+        34,
+        41,
+        89,
+        90,
+        52,
+        97,
+        46,
+        53,
+        54,
+        26,
+        48,
+        112,
+        61,
+        51,
+        107
+      ],
+      "tasa_inv_ge_12": 1.0,
+      "tasa_crudo_ge_8": 0.1875
+    },
+    "deduplicacion": {
+      "invariante": {
+        "modo": "invariante",
+        "h": 8,
+        "umbral_jaccard": 0.5,
+        "n_piezas": 14102,
+        "n_clusters_total": 13436,
+        "n_clusters_multi": 597,
+        "n_en_clusters_multi": 1263,
+        "n_pares_duplicados": 757,
+        "n_clusters_top5": [
+          [
+            "essenFolksong/ballad40.abc#99",
+            "essenFolksong/test1.abc#13",
+            "essenFolksong/test1.abc#14",
+            "essenFolksong/test1.abc#15",
+            "essenFolksong/test1.abc#16",
+            "essenFolksong/test1.abc#17",
+            "essenFolksong/test1.abc#18",
+            "essenFolksong/zuccal0.abc#5"
+          ],
+          [
+            "essenFolksong/test0.abc#0",
+            "essenFolksong/test1.abc#0",
+            "essenFolksong/test1.abc#1",
+            "essenFolksong/test1.abc#2",
+            "essenFolksong/test1.abc#3",
+            "essenFolksong/testd.abc#0",
+            "essenFolksong/teste.abc#0"
+          ],
+          [
+            "essenFolksong/ballad20.abc#75",
+            "essenFolksong/ballad30.abc#139",
+            "essenFolksong/dva0.abc#8",
+            "essenFolksong/lot.abc#25"
+          ],
+          [
+            "essenFolksong/han1.abc#515",
+            "essenFolksong/test1.abc#8",
+            "essenFolksong/testd.abc#5",
+            "essenFolksong/teste.abc#5"
+          ],
+          [
+            "essenFolksong/test0.abc#1",
+            "essenFolksong/test1.abc#9",
+            "essenFolksong/testd.abc#6",
+            "essenFolksong/teste.abc#6"
+          ]
+        ]
+      },
+      "crudo": {
+        "modo": "crudo",
+        "h": 8,
+        "umbral_jaccard": 0.5,
+        "n_piezas": 14102,
+        "n_clusters_total": 13635,
+        "n_clusters_multi": 427,
+        "n_en_clusters_multi": 894,
+        "n_pares_duplicados": 526,
+        "n_clusters_top5": [
+          [
+            "essenFolksong/test0.abc#0",
+            "essenFolksong/test1.abc#0",
+            "essenFolksong/test1.abc#1",
+            "essenFolksong/test1.abc#2",
+            "essenFolksong/test1.abc#3",
+            "essenFolksong/testd.abc#0",
+            "essenFolksong/teste.abc#0"
+          ],
+          [
+            "essenFolksong/test1.abc#13",
+            "essenFolksong/test1.abc#14",
+            "essenFolksong/test1.abc#15",
+            "essenFolksong/test1.abc#16",
+            "essenFolksong/test1.abc#17",
+            "essenFolksong/test1.abc#18"
+          ],
+          [
+            "essenFolksong/ballad20.abc#75",
+            "essenFolksong/ballad30.abc#139",
+            "essenFolksong/dva0.abc#8",
+            "essenFolksong/lot.abc#25"
+          ],
+          [
+            "essenFolksong/han1.abc#515",
+            "essenFolksong/test1.abc#8",
+            "essenFolksong/testd.abc#5",
+            "essenFolksong/teste.abc#5"
+          ],
+          [
+            "essenFolksong/test0.abc#1",
+            "essenFolksong/test1.abc#9",
+            "essenFolksong/testd.abc#6",
+            "essenFolksong/teste.abc#6"
+          ]
+        ]
+      },
+      "clusters_solo_invariantes": 205
+    },
+    "auditoria": {
+      "n_muestras": 36,
+      "n_humano_nulo": 478,
+      "h_star": 16,
+      "umbrales": [
+        6,
+        8,
+        10,
+        12,
+        16
+      ],
+      "tasa_gen": {
+        "6": 0.4166666666666667,
+        "8": 0.08333333333333333,
+        "10": 0.0,
+        "12": 0.0,
+        "16": 0.0
+      },
+      "tasa_humano": {
+        "6": 0.9518828451882845,
+        "8": 0.5857740585774058,
+        "10": 0.42677824267782427,
+        "12": 0.32426778242677823,
+        "16": 0.24686192468619247
+      },
+      "err": {
+        "6": 0.4377289377289378,
+        "8": 0.14226190476190476,
+        "10": 0.0,
+        "12": 0.0,
+        "16": 0.0
+      },
+      "lambdas_gen": [
+        6,
+        4,
+        8,
+        0,
+        7,
+        5,
+        6,
+        0,
+        8,
+        4,
+        4,
+        4,
+        6,
+        0,
+        6,
+        0,
+        5,
+        4,
+        7,
+        4,
+        6,
+        0,
+        6,
+        5,
+        8,
+        0,
+        7,
+        6,
+        7,
+        5,
+        5,
+        5,
+        6,
+        0,
+        5,
+        4
+      ],
+      "alertas": [],
+      "detalle_muestras": [
+        {
+          "id": "muestras/final_publicado/muestra_00.mid",
+          "longitud_max": 6,
+          "id_match": "essenFolksong/zuccal0.abc#497",
+          "origen_match": "essenFolksong/zuccal0.abc",
+          "df_origen_match": 7,
+          "pos_consulta": 0,
+          "pos_origen": 59,
+          "n_tokens": 32
+        },
+        {
+          "id": "muestras/final_publicado/muestra_00_romantico.mid",
+          "longitud_max": 4,
+          "id_match": "airdsAirs/book3.abc#12",
+          "origen_match": "airdsAirs/book3.abc",
+          "df_origen_match": 15,
+          "pos_consulta": 2,
+          "pos_origen": 5,
+          "n_tokens": 32
+        },
+        {
+          "id": "muestras/final_publicado/muestra_01.mid",
+          "longitud_max": 8,
+          "id_match": "palestrina/Sanctus_30_b.krn#0",
+          "origen_match": "palestrina/Sanctus_30_b.krn",
+          "df_origen_match": 3,
+          "pos_consulta": 0,
+          "pos_origen": 86,
+          "n_tokens": 83
+        },
+        {
+          "id": "muestras/final_publicado/muestra_01_romantico.mid",
+          "longitud_max": 0,
+          "id_match": null,
+          "origen_match": null,
+          "df_origen_match": 0,
+          "pos_consulta": null,
+          "pos_origen": null,
+          "n_tokens": 115
+        },
+        {
+          "id": "muestras/final_publicado/muestra_02.mid",
+          "longitud_max": 7,
+          "id_match": "oneills1850/0951-0981.abc#15",
+          "origen_match": "oneills1850/0951-0981.abc",
+          "df_origen_match": 47,
+          "pos_consulta": 35,
+          "pos_origen": 10,
+          "n_tokens": 68
+        },
+        {
+          "id": "muestras/final_publicado/muestra_02_romantico.mid",
+          "longitud_max": 5,
+          "id_match": "essenFolksong/han1.abc#532",
+          "origen_match": "essenFolksong/han1.abc",
+          "df_origen_match": 2,
+          "pos_consulta": 18,
+          "pos_origen": 92,
+          "n_tokens": 68
+        },
+        {
+          "id": "muestras/final_publicado/muestra_03.mid",
+          "longitud_max": 6,
+          "id_match": "bach/bwv79.3.mxl#0",
+          "origen_match": "bach/bwv79.3.mxl",
+          "df_origen_match": 58,
+          "pos_consulta": 24,
+          "pos_origen": 308,
+          "n_tokens": 72
+        },
+        {
+          "id": "muestras/final_publicado/muestra_03_romantico.mid",
+          "longitud_max": 0,
+          "id_match": null,
+          "origen_match": null,
+          "df_origen_match": 0,
+          "pos_consulta": null,
+          "pos_origen": null,
+          "n_tokens": 102
+        },
+        {
+          "id": "muestras/final_publicado/muestra_04.mid",
+          "longitud_max": 8,
+          "id_match": "oneills1850/1176-1275.abc#7",
+          "origen_match": "oneills1850/1176-1275.abc",
+          "df_origen_match": 161,
+          "pos_consulta": 22,
+          "pos_origen": 113,
+          "n_tokens": 127
+        },
+        {
+          "id": "muestras/final_publicado/muestra_04_romantico.mid",
+          "longitud_max": 4,
+          "id_match": "oneills1850/1556-1624.abc#58",
+          "origen_match": "oneills1850/1556-1624.abc",
+          "df_origen_match": 3,
+          "pos_consulta": 100,
+          "pos_origen": 74,
+          "n_tokens": 127
+        },
+        {
+          "id": "muestras/final_publicado/muestra_05.mid",
+          "longitud_max": 4,
+          "id_match": "oneills1850/0900-0950.abc#9",
+          "origen_match": "oneills1850/0900-0950.abc",
+          "df_origen_match": 1,
+          "pos_consulta": 1,
+          "pos_origen": 28,
+          "n_tokens": 29
+        },
+        {
+          "id": "muestras/final_publicado/muestra_05_romantico.mid",
+          "longitud_max": 4,
+          "id_match": "essenFolksong/boehme10.abc#85",
+          "origen_match": "essenFolksong/boehme10.abc",
+          "df_origen_match": 1,
+          "pos_consulta": 2,
+          "pos_origen": 31,
+          "n_tokens": 29
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_00.mid",
+          "longitud_max": 6,
+          "id_match": "palestrina/Credo_21.krn#0",
+          "origen_match": "palestrina/Credo_21.krn",
+          "df_origen_match": 2,
+          "pos_consulta": 1,
+          "pos_origen": 121,
+          "n_tokens": 77
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_00_romantico.mid",
+          "longitud_max": 0,
+          "id_match": null,
+          "origen_match": null,
+          "df_origen_match": 0,
+          "pos_consulta": null,
+          "pos_origen": null,
+          "n_tokens": 102
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_01.mid",
+          "longitud_max": 6,
+          "id_match": "palestrina/Gloria_68_c.krn#0",
+          "origen_match": "palestrina/Gloria_68_c.krn",
+          "df_origen_match": 314,
+          "pos_consulta": 22,
+          "pos_origen": 11,
+          "n_tokens": 87
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_01_romantico.mid",
+          "longitud_max": 0,
+          "id_match": null,
+          "origen_match": null,
+          "df_origen_match": 0,
+          "pos_consulta": null,
+          "pos_origen": null,
+          "n_tokens": 101
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_02.mid",
+          "longitud_max": 5,
+          "id_match": "beethoven/movement4.mxl#0",
+          "origen_match": "beethoven/movement4.mxl",
+          "df_origen_match": 46,
+          "pos_consulta": 0,
+          "pos_origen": 403,
+          "n_tokens": 59
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_02_romantico.mid",
+          "longitud_max": 4,
+          "id_match": "airdsAirs/book5.abc#68",
+          "origen_match": "airdsAirs/book5.abc",
+          "df_origen_match": 46,
+          "pos_consulta": 0,
+          "pos_origen": 42,
+          "n_tokens": 59
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_03.mid",
+          "longitud_max": 7,
+          "id_match": "palestrina/Agnus_I_76.krn#0",
+          "origen_match": "palestrina/Agnus_I_76.krn",
+          "df_origen_match": 27,
+          "pos_consulta": 37,
+          "pos_origen": 56,
+          "n_tokens": 68
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_03_romantico.mid",
+          "longitud_max": 4,
+          "id_match": "palestrina/Agnus_II_32.krn#0",
+          "origen_match": "palestrina/Agnus_II_32.krn",
+          "df_origen_match": 2,
+          "pos_consulta": 63,
+          "pos_origen": 119,
+          "n_tokens": 87
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_04.mid",
+          "longitud_max": 6,
+          "id_match": "oneills1850/0626-0700.abc#11",
+          "origen_match": "oneills1850/0626-0700.abc",
+          "df_origen_match": 12,
+          "pos_consulta": 12,
+          "pos_origen": 6,
+          "n_tokens": 78
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_04_romantico.mid",
+          "longitud_max": 0,
+          "id_match": null,
+          "origen_match": null,
+          "df_origen_match": 0,
+          "pos_consulta": null,
+          "pos_origen": null,
+          "n_tokens": 78
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_05.mid",
+          "longitud_max": 6,
+          "id_match": "essenFolksong/ballad50.abc#86",
+          "origen_match": "essenFolksong/ballad50.abc",
+          "df_origen_match": 13,
+          "pos_consulta": 3,
+          "pos_origen": 42,
+          "n_tokens": 31
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_05_romantico.mid",
+          "longitud_max": 5,
+          "id_match": "essenFolksong/ballad50.abc#86",
+          "origen_match": "essenFolksong/ballad50.abc",
+          "df_origen_match": 13,
+          "pos_consulta": 3,
+          "pos_origen": 42,
+          "n_tokens": 31
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_06.mid",
+          "longitud_max": 8,
+          "id_match": "oneills1850/0626-0700.abc#13",
+          "origen_match": "oneills1850/0626-0700.abc",
+          "df_origen_match": 168,
+          "pos_consulta": 12,
+          "pos_origen": 93,
+          "n_tokens": 93
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_06_romantico.mid",
+          "longitud_max": 0,
+          "id_match": null,
+          "origen_match": null,
+          "df_origen_match": 0,
+          "pos_consulta": null,
+          "pos_origen": null,
+          "n_tokens": 120
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_07.mid",
+          "longitud_max": 7,
+          "id_match": "essenFolksong/erk30.abc#518",
+          "origen_match": "essenFolksong/erk30.abc",
+          "df_origen_match": 3,
+          "pos_consulta": 0,
+          "pos_origen": 18,
+          "n_tokens": 49
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_07_romantico.mid",
+          "longitud_max": 6,
+          "id_match": "essenFolksong/erk10.abc#316",
+          "origen_match": "essenFolksong/erk10.abc",
+          "df_origen_match": 42,
+          "pos_consulta": 2,
+          "pos_origen": 8,
+          "n_tokens": 49
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_08.mid",
+          "longitud_max": 7,
+          "id_match": "essenFolksong/erk30.abc#516",
+          "origen_match": "essenFolksong/erk30.abc",
+          "df_origen_match": 30,
+          "pos_consulta": 60,
+          "pos_origen": 0,
+          "n_tokens": 81
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_08_romantico.mid",
+          "longitud_max": 5,
+          "id_match": "oneills1850/0732-0758_bs.abc#14",
+          "origen_match": "oneills1850/0732-0758_bs.abc",
+          "df_origen_match": 20,
+          "pos_consulta": 58,
+          "pos_origen": 55,
+          "n_tokens": 81
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_09.mid",
+          "longitud_max": 5,
+          "id_match": "essenFolksong/fink0.abc#167",
+          "origen_match": "essenFolksong/fink0.abc",
+          "df_origen_match": 46,
+          "pos_consulta": 0,
+          "pos_origen": 10,
+          "n_tokens": 73
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_09_romantico.mid",
+          "longitud_max": 5,
+          "id_match": "airdsAirs/book5.abc#104",
+          "origen_match": "airdsAirs/book5.abc",
+          "df_origen_match": 36,
+          "pos_consulta": 65,
+          "pos_origen": 32,
+          "n_tokens": 94
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_10.mid",
+          "longitud_max": 6,
+          "id_match": "essenFolksong/ballad20.abc#101",
+          "origen_match": "essenFolksong/ballad20.abc",
+          "df_origen_match": 27,
+          "pos_consulta": 13,
+          "pos_origen": 12,
+          "n_tokens": 19
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_10_romantico.mid",
+          "longitud_max": 0,
+          "id_match": null,
+          "origen_match": null,
+          "df_origen_match": 0,
+          "pos_consulta": null,
+          "pos_origen": null,
+          "n_tokens": 19
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_11.mid",
+          "longitud_max": 5,
+          "id_match": "essenFolksong/han2.abc#6",
+          "origen_match": "essenFolksong/han2.abc",
+          "df_origen_match": 2,
+          "pos_consulta": 12,
+          "pos_origen": 6,
+          "n_tokens": 56
+        },
+        {
+          "id": "fuga_s_rel_3h/romantico12/muestra_11_romantico.mid",
+          "longitud_max": 4,
+          "id_match": "airdsAirs/book1.abc#10",
+          "origen_match": "airdsAirs/book1.abc",
+          "df_origen_match": 5,
+          "pos_consulta": 0,
+          "pos_origen": 33,
+          "n_tokens": 56
+        }
+      ],
+      "resumen_humano": {
+        "n": 478,
+        "media": 16.786610878661087,
+        "p50": 8.0,
+        "p95": 58.0,
+        "p99": 128.61000000000013,
+        "max": 179
+      }
+    },
+    "veredictos": {
+      "KG1": false,
+      "KG2": true
+    }
+  }
+}

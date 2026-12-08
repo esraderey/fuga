@@ -8,14 +8,16 @@ Licencia MIT.
   la propuesta está en `expedicion/propuesta_D1.md` y su falsación en `ensayo/`.
 - **RFC-FUGA-2** — intérprete FUGA-I: capa determinista de ejecución expresiva (implementada en `fuga/interprete.py`)
   y refinador PxT propuesto. Texto: [`rfc/RFC-FUGA-2.md`](rfc/RFC-FUGA-2.md).
-- **RFC-FUGA-3** — medición (escalera metamórfica) y salvaguardas (guardia de memorización, datos, marco legal). Texto no
-  incluido; los residuos de investigación están en `expedicion/innovador_B.md` (B2, B3) y en las críticas cruzadas.
+- **RFC-FUGA-3** — medición y salvaguardas: escalera metamórfica (`D1..D7` y `T1..T6`), espectro por horizonte (`ECH`),
+  baselines justos (`C64/C0`, `SSM-lag`) y guardia invariante de memorización (`GIM`: deduplicación, auditoría
+  contra nulo humano y veto SMC `veto_gim_smc`) implementados en [`fuga/ech.py`](fuga/ech.py) y [`fuga/gim.py`](fuga/gim.py).
+  Texto: [`rfc/RFC-FUGA-3.md`](rfc/RFC-FUGA-3.md); ensayo CPU pre-registrado: [`ensayo/rfc3_informe.md`](ensayo/rfc3_informe.md).
 
 ## Instalación y pruebas
 
 ```bash
 pip install -e ".[corpus,dev]"   # corpus = music21 (extracción y juez tonal); dev = pytest y ruff
-pytest -q                        # 86 tests; dos de ellos solo corren con CUDA
+pytest -q                        # 94 tests; dos de ellos solo corren con CUDA
 ```
 
 Requisitos: Python ≥ 3.10, torch ≥ 2.4 (usa `F.rms_norm`), numpy, mido. El paquete, los tests y los scripts corren en
@@ -53,6 +55,9 @@ python scripts/escala.py --device cuda --precision bf16 --out ensayo/escala_cuda
 # evaluación pre-registrada (ensayo/prerregistro.md) → ensayo/resultados.json
 python scripts/ensayo.py --datos data/corpus_pd.jsonl --runs runs/base runs/eco runs/fant runs/eco_rel \
   --out ensayo/resultados.json --audio_dir ensayo/audio
+
+# escalera metamórfica ECH (E3-0) y auditoría invariante GIM (E2-0) → ensayo/rfc3_resultados.json
+python scripts/ensayo_rfc3.py --datos data/corpus_pd.jsonl --out ensayo/rfc3_resultados.json
 ```
 
 ## Representación
@@ -99,14 +104,14 @@ corta (`render.a_audio_eventos`). El refinador neuronal de timbre (PxT) se propo
 - **Modelo publicado** (`ensayo/fuga_s_final.md`): https://huggingface.co/esraderey/fuga-s-eco-rel, FUGA-S eco_rel
   entrenado en una L40S de RunPod; 3,362 bits por nota en validación y 3,645 en test. Se descarga y genera con
   `python -m fuga.sample --ckpt <carpeta descargada>`.
-- **Pendiente para producción**: cargadores de Lakh/PDMX, ediciones DEL/ADD, decodificador SMC, destructor D7 de la
-  escalera metamórfica, salvaguardas de RFC-FUGA-3 y el refinador PxT de RFC-FUGA-2.
+- **Pendiente para producción**: cargadores de Lakh/PDMX, ediciones DEL/ADD, pérdida *goldfish* invariante en GPU (`E2-1`
+  de RFC-FUGA-3), estratificación de `KAD-forma` y el refinador PxT de RFC-FUGA-2.
 
 ## Documentos
 
 | Carpeta | Contenido |
 | --- | --- |
-| `rfc/` | RFC-FUGA-2 (intérprete) |
+| `rfc/` | RFC-FUGA-2 (intérprete) y RFC-FUGA-3 (medición y salvaguardas) |
 | `expedicion/` | `MAPA.md` (mapa del territorio, con la ampliación del intérprete), reportes S1–S6, propuestas, críticas cruzadas, verificaciones y la revisión adversarial G4 |
 | `ensayo/` | pre-registro, resultados crudos, informe de cierre, pruebas de escala y audio de muestra |
 | `runs/` | los cuatro checkpoints nano del ensayo (10 MB cada uno) |

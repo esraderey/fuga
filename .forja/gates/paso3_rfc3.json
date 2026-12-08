@@ -1,0 +1,88 @@
+{
+ "fecha": "2026-12-08",
+ "tarea": "Paso 3: RFC-FUGA-3, fuga/ech.py (ECH y escalera metamorfica con D7), fuga/gim.py (auditoria invariante y veto SMC) y ensayo CPU",
+ "huella_arbol": "681522359f0b4956ef9b",
+ "veredicto": "COMPLETA",
+ "archivos": [
+  "README.md",
+  "ensayo/prerregistro_rfc3.md",
+  "ensayo/rfc3_informe.md",
+  "ensayo/rfc3_resultados.json",
+  "fuga/ech.py",
+  "fuga/gim.py",
+  "rfc/RFC-FUGA-3.md",
+  "scripts/ensayo_rfc3.py",
+  "tests/test_rfc3.py"
+ ],
+ "G0": {
+  "comando": "python -m compileall -q fuga scripts tests",
+  "resultado": "pass"
+ },
+ "G1": {
+  "comando": "python -m ruff check --select E,F,W,B --ignore E501 fuga tests scripts",
+  "version": "ruff 0.8.6",
+  "resultado": "pass"
+ },
+ "G3": {
+  "rapidos": {
+   "comando": "python -m pytest -p no:dash -q --ignore=tests/test_cadena_final.py",
+   "resultado": "89 passed"
+  },
+  "cadena": {
+   "comando": "python -m pytest -p no:dash -q tests/test_cadena_final.py",
+   "resultado": "5 passed"
+  },
+  "total": 94,
+  "nuevos": [
+   "test_costes_horizontes_monotonia",
+   "test_invariancias_vistas_t1_t2_t3_t5_t6",
+   "test_destructores_d1_a_d7_y_punto_ciego_ssm",
+   "test_estadisticos_mmd2_knn_y_bootstrap",
+   "test_gim_coincidencia_bajo_transposicion_y_tempo",
+   "test_gim_agrupar_duplicados_invariante_vs_crudo",
+   "test_gim_auditoria_nulo_humano_y_err",
+   "test_veto_gim_smc_integracion_y_midi"
+  ]
+ },
+ "G3_5": {
+  "comando": "forja_mutantes.py --cmd \"python -m pytest -p no:dash -q tests/test_rfc3.py\"",
+  "total": 5,
+  "muertos": 5,
+  "vivos": 0,
+  "tasa_muerte": 1.0
+ },
+ "G4": {
+  "veredicto": "aprobar",
+  "ronda": 1,
+  "nota": "revisión contextual independiente vía subagente self por desajuste agy 1.5.20->1.5.26 en porte_instalar.py; 4 hallazgos menores documentados"
+ },
+ "ensayo_cpu_rfc3": {
+  "prerregistro_sha256": "c39ae90573ab97aec586a2dd25a91d5417eab658854bb7703e16cb2bb4414053",
+  "duracion_total_s": 173.41,
+  "E3_0": {
+   "n_ref": 500,
+   "n_eval": 500,
+   "duracion_s": 155.23,
+   "veredictos": {
+    "KE1": false,
+    "KE2": true,
+    "KE3": false,
+    "KE4": true
+   }
+  },
+  "E2_0": {
+   "n_train": 14102,
+   "n_test_humano": 478,
+   "n_muestras_midi": 36,
+   "duracion_s": 18.18,
+   "veredictos": {
+    "KG1": false,
+    "KG2": true
+   }
+  }
+ },
+ "declaraciones": [
+  "trampas al evaluador: no buscadas (skill contraste no instalada en legado-skills)",
+  "sin asiento en lacre (skill lacre no instalada en legado-skills)"
+ ]
+}
