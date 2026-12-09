@@ -1,0 +1,193 @@
+{
+  "etiqueta": "final",
+  "gates": {
+    "G0": {
+      "argv": [
+        "correr",
+        "--repo",
+        "d:\\fuga",
+        "--etiqueta",
+        "final",
+        "--gate",
+        "G0",
+        "--cmd",
+        "python -m compileall -q fuga scripts tests",
+        "--rutas",
+        "fuga/",
+        "--rutas",
+        "scripts/",
+        "--rutas",
+        "tests/"
+      ],
+      "carga": {
+        "nucleos": 10
+      },
+      "codigo_salida": 0,
+      "cola_salida": "",
+      "comando": "python -m compileall -q fuga scripts tests",
+      "conteos": {},
+      "cwd": "D:\\fuga",
+      "duracion_s": 0.27,
+      "estado_bruto": "pass",
+      "fallos": [],
+      "hash_normalizado": "e3b0c44298fc1c14",
+      "hash_salida": "e3b0c44298fc1c14",
+      "herramienta": "ninguno",
+      "huella_arbol": "681522359f0b4956ef9b",
+      "huella_rutas": "bdf4a0f154e23afbc44f",
+      "registrado_utc": "2026-12-08T15:17:35Z",
+      "rutas": [
+        "fuga/",
+        "scripts/",
+        "tests/"
+      ],
+      "salida_completa": "gates/salidas/final.G0.txt",
+      "tests": {},
+      "timeout": false,
+      "timeout_s": 900
+    },
+    "G1": {
+      "argv": [
+        "correr",
+        "--repo",
+        "d:\\fuga",
+        "--etiqueta",
+        "final",
+        "--gate",
+        "G1",
+        "--cmd",
+        "python -m ruff check --select E,F,W,B --ignore E501 fuga tests scripts",
+        "--version-cmd",
+        "python -m ruff --version",
+        "--rutas",
+        "fuga/",
+        "--rutas",
+        "scripts/",
+        "--rutas",
+        "tests/"
+      ],
+      "carga": {
+        "nucleos": 10
+      },
+      "codigo_salida": 0,
+      "cola_salida": "All checks passed!",
+      "comando": "python -m ruff check --select E,F,W,B --ignore E501 fuga tests scripts",
+      "conteos": {},
+      "cwd": "D:\\fuga",
+      "duracion_s": 0.23,
+      "estado_bruto": "pass",
+      "fallos": [],
+      "hash_normalizado": "82b3e6a6c090a576",
+      "hash_salida": "82b3e6a6c090a576",
+      "herramienta": "ninguno",
+      "huella_arbol": "681522359f0b4956ef9b",
+      "huella_rutas": "bdf4a0f154e23afbc44f",
+      "registrado_utc": "2026-12-08T15:17:37Z",
+      "rutas": [
+        "fuga/",
+        "scripts/",
+        "tests/"
+      ],
+      "salida_completa": "gates/salidas/final.G1.txt",
+      "tests": {},
+      "timeout": false,
+      "timeout_s": 900,
+      "version": "ruff 0.8.6"
+    },
+    "G3:cadena": {
+      "argv": [
+        "correr",
+        "--repo",
+        "d:\\fuga",
+        "--etiqueta",
+        "final",
+        "--gate",
+        "G3:cadena",
+        "--cmd",
+        "python -m pytest -p no:dash -q tests/test_cadena_final.py",
+        "--version-cmd",
+        "python -m pytest --version",
+        "--rutas",
+        "fuga/",
+        "--rutas",
+        "tests/test_cadena_final.py"
+      ],
+      "carga": {
+        "nucleos": 10
+      },
+      "codigo_salida": 0,
+      "cola_salida": ".....                                                                    [100%]\n5 passed in 110.38s (0:01:50)",
+      "comando": "python -m pytest -p no:dash -q tests/test_cadena_final.py",
+      "conteos": {},
+      "cwd": "D:\\fuga",
+      "duracion_s": 113.42,
+      "estado_bruto": "pass",
+      "fallos": [],
+      "hash_normalizado": "42b36b3cb7f2e126",
+      "hash_salida": "4f016c3e2c06a329",
+      "herramienta": "ninguno",
+      "huella_arbol": "681522359f0b4956ef9b",
+      "huella_rutas": "d9f65f0facc58ddf65a2",
+      "registrado_utc": "2026-12-08T15:18:54Z",
+      "rutas": [
+        "fuga/",
+        "tests/test_cadena_final.py"
+      ],
+      "salida_completa": "gates/salidas/final.G3.cadena.txt",
+      "tests": {
+        "pasaron": 5
+      },
+      "timeout": false,
+      "timeout_s": 900,
+      "version": "pytest 9.0.3"
+    },
+    "G3:rapidos": {
+      "argv": [
+        "correr",
+        "--repo",
+        "d:\\fuga",
+        "--etiqueta",
+        "final",
+        "--gate",
+        "G3:rapidos",
+        "--cmd",
+        "python -m pytest -p no:dash -q --ignore=tests/test_cadena_final.py",
+        "--version-cmd",
+        "python -m pytest --version",
+        "--rutas",
+        "fuga/",
+        "--rutas",
+        "tests/"
+      ],
+      "carga": {
+        "nucleos": 10
+      },
+      "codigo_salida": 0,
+      "cola_salida": "........................................................................ [ 80%]\n.................                                                        [100%]\n89 passed in 61.53s (0:01:01)",
+      "comando": "python -m pytest -p no:dash -q --ignore=tests/test_cadena_final.py",
+      "conteos": {},
+      "cwd": "D:\\fuga",
+      "duracion_s": 65.01,
+      "estado_bruto": "pass",
+      "fallos": [],
+      "hash_normalizado": "6bc3f323ee0394a7",
+      "hash_salida": "e2b374446ccaaa58",
+      "herramienta": "ninguno",
+      "huella_arbol": "681522359f0b4956ef9b",
+      "huella_rutas": "6dae31bce11a8e9bcc93",
+      "registrado_utc": "2026-12-08T15:17:38Z",
+      "rutas": [
+        "fuga/",
+        "tests/"
+      ],
+      "salida_completa": "gates/salidas/final.G3.rapidos.txt",
+      "tests": {
+        "pasaron": 89
+      },
+      "timeout": false,
+      "timeout_s": 900,
+      "version": "pytest 9.0.3"
+    }
+  },
+  "schema_version": 2
+}

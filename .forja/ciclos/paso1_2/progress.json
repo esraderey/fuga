@@ -1,0 +1,14 @@
+{
+  "allowed_paths": [],
+  "baseline": [],
+  "ciclo": "paso1_2",
+  "criteria": [],
+  "decisions": [],
+  "en_vuelo": [],
+  "last_updated_utc": "2026-12-08T06:28:53Z",
+  "next_step": "Explorar y registrar el baseline.",
+  "preexisting_changes": [],
+  "risk": "R2",
+  "schema_version": 1,
+  "task": "Paso 1 y 2: torch>=2.4 en export HF, Z-Space en guardar_mejor, README, prefill KV-cache, render FluidSynth opcional y decodificador SMC por compas"
+}

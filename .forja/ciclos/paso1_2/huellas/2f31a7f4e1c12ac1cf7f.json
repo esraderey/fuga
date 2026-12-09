@@ -1,0 +1,9 @@
+{
+  "README.md": "1264283a05dd6ae694a6a42f5c7d99579d9baa1404600e1f116b5ef967f03516",
+  "fuga/interprete.py": "02134c0dc9f6133b52ee7a245f6d6b291632afad172f84afe883feaf62db5651",
+  "fuga/model.py": "d612a4658a9745335ecb7637694086ade744bd6f4860fe880f1ecf4d7e8c9706",
+  "fuga/render.py": "8ef6b06d52536e06eeaa46704bb83e3bf63cbc00e69f53f2e24a57c3038cb883",
+  "fuga/sample.py": "aee22efb1b2d9a1b7e63d0a5bab23a5b25afb91275505ed4a309bbbaf4055652",
+  "fuga/train.py": "45956b954d12859f70bf8e840efff24b5043ada4393468cca07fb90c73489754",
+  "scripts/exportar_hf.py": "5c30a14dec907af418893a21be7c57905b0adfff6215dd7722f7daa73753b667"
+}

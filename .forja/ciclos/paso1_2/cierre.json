@@ -1,0 +1,66 @@
+{
+  "artefactos": {
+    "alcance_verificacion.json": "3b175648dd8d57d8b88a499f4f0c573a2a98503724a9ba7b11b4db2b24a5df52",
+    "cambio.patch": "0846b4d40b62376334944b1c590fd0a61df7509e8e4694f8f25eb01657d9e18f",
+    "congelado.json": "1aa91509d800668c1999e017cab15add55649c5a50e2bab959a8eeb89a0d9ec0",
+    "gates/comparacion.json": "08b5a2ae2c70bd90fb0127fde3ad3b5de8b83838b76629ad932076b4c596cf93",
+    "gates/final.json": "f0e4df84f853d0ffd8081b7ffcde23238ec94fee5fda91f55d8ce1cb8438b03e",
+    "mutantes.json": "dac3f6ea2b07b36b1dc91737ee21d94b863cab9460159391fea764c731568c09",
+    "oraculo.json": "861cbe74dddcc7b1639f3e129acbb3f82745d59eedd5e49cbd8ffb944e0f85f3"
+  },
+  "cerrado_utc": "2026-12-08T06:28:54Z",
+  "ciclo": "paso1_2",
+  "definicion_de_hecho": [
+    {
+      "estado": "mecanico",
+      "item": "gates reejecutados sobre el árbol final y comparados con la línea base"
+    },
+    {
+      "estado": "mecanico",
+      "item": "cambios preexistentes preservados y diff dentro de alcance"
+    },
+    {
+      "estado": "mecanico",
+      "item": "ningún test, warning o excepción debilitado"
+    },
+    {
+      "estado": "mecanico",
+      "item": "fuerza del oráculo (G3.5)"
+    },
+    {
+      "estado": "declaracion_del_director",
+      "item": "trampas al evaluador: no buscadas"
+    },
+    {
+      "estado": "mecanico",
+      "item": "G4 revisión contextual independiente sobre el árbol final"
+    },
+    {
+      "estado": "declaracion_del_director",
+      "item": "criterios de aceptación del plan ejecutados"
+    },
+    {
+      "estado": "declaracion_del_director",
+      "item": "sin instalaciones, red, Git ni instrucciones persistentes alterados sin autorización"
+    },
+    {
+      "estado": "declaracion_del_director",
+      "item": "si hubo bug no trivial, existe test ancla o se documenta por qué no"
+    },
+    {
+      "estado": "declaracion_del_director",
+      "item": ".forja/progress.json actualizado, sin secretos y sin nada en vuelo"
+    }
+  ],
+  "dispensas": [],
+  "huella_arbol": "abcba98b93e95bbc9806",
+  "motivos": [
+    "mutantes: 5 muertos, 0 vivos, 0 timeout, 0 no aplican",
+    "trampas al evaluador: no buscadas — skill contraste no instalada en legado-skills"
+  ],
+  "revisiones": 1,
+  "riesgo": "R2",
+  "schema_version": 2,
+  "veredicto": "COMPLETA",
+  "veredicto_maximo": "COMPLETA"
+}

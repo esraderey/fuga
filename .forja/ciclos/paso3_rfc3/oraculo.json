@@ -1,0 +1,32 @@
+{
+  "argumentos": {
+    "autoriza": "",
+    "justificar": [],
+    "relegislar": []
+  },
+  "argv": [
+    "--repo",
+    "D:\\fuga",
+    "--reusar"
+  ],
+  "asserts": {
+    "anadidos": 34,
+    "eliminados": 0,
+    "modificados": 0
+  },
+  "config_tocada": [],
+  "cwd": "D:\\fuga",
+  "diff": {
+    "fuente": "base",
+    "sin_base": []
+  },
+  "hallazgos": [],
+  "huella_arbol": "681522359f0b4956ef9b",
+  "justificaciones": {},
+  "registrado_utc": "2026-12-08T15:21:06Z",
+  "relegislaciones": [],
+  "schema_version": 2,
+  "sin_uso": [],
+  "sospechosos_sin_justificar": 0,
+  "tests_eliminados": []
+}

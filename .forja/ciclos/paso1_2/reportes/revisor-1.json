@@ -1,0 +1,91 @@
+{
+  "dimensiones": [
+    {
+      "dimension": "correccion",
+      "evidencia": "Cumple Paso 1 y Paso 2: torch>=2.4 en scripts/exportar_hf.py:272; --zspace_mejor sin duplicar paso final en fuga/train.py:98-99,191-214; máscara tril(S-T) y validación (-2:)==(T,S) en fuga/model.py:83-88; prefill determinista en fuga/sample.py:67-115; backend FluidSynth en fuga/render.py:184-300 e interprete.py:216-234; SMC completo en fuga/smc.py:1-681; README.md:18,40-46,120,126-127.",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "regresiones",
+      "evidencia": "Alcance verificado en .forja/alcance_verificacion.json (0 violaciones, 9 archivos propios); tests preexistentes intactos; .forja/gates/comparacion.json reporta regresion=false (G0, G1, G3:rapidos=81, G3:cadena=5 en pass). Sin --zspace_mejor y sin --soundfont mantienen comportamiento previo.",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "errores",
+      "evidencia": "Validaciones explícitas: máscara incompatible en fuga/model.py:84-85; prefijo/forzar inválido en fuga/sample.py:76-81 y smc.py:438-445,473-475; binario/SoundFont/MIDI inexistentes y rc!=0 en fuga/render.py:192-211,222-223,241-259; plan inválido, particulas<1 y extinción total en fuga/smc.py:114-120,410-411,575-576.",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "seguridad",
+      "evidencia": "fuga/render.py:248-255 invoca subprocess.run con lista de argumentos (sin shell=True) y timeout=300; sin acceso a red ni secretos ni escritura fuera de --out y TemporaryDirectory.",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "concurrencia",
+      "evidencia": "Ejecución síncrona en proceso único sin hilos ni estado compartido; _clonar_particula en fuga/smc.py:94-109 y _evaluar_pendientes en fuga/smc.py:372-375 clonan tensores de KV-cache para evitar aliasing entre partículas.",
+      "juicio": "no_aplica"
+    },
+    {
+      "dimension": "eficiencia",
+      "evidencia": "fuga/sample.py:87-93 agrupa tokens forzados/deterministas en un único forward; fuga/smc.py:343-378 agrupa partículas por (len(pend_ids), kv_len) para evaluación batched y solo clona partículas duplicadas al remuestrear (fuga/smc.py:553-566).",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "mantenibilidad",
+      "evidencia": "Código limpio y tipado, pero README.md:102 aún menciona 'decodificador SMC' como pendiente para producción y la lógica de render MIDI/WAV plano+interpretado se repite entre fuga/sample.py:146-160 y fuga/smc.py:585-603.",
+      "juicio": "hallazgos"
+    },
+    {
+      "dimension": "oraculo",
+      "evidencia": ".forja/oraculo.json registra 54 asserts añadidos, 0 eliminados/modificados y 0 sospechosos sin justificar; .forja/mutantes.json mata 5/5 mutantes (tasa_muerte=1.0); tests/test_paso1_2.py (9 tests) pasa en ejecución directa.",
+      "juicio": "ok"
+    }
+  ],
+  "hallazgos": [
+    {
+      "descripcion": "README.md sigue listando 'decodificador SMC' dentro de 'Pendiente para producción', contradiciendo el ejemplo de fuga.smc añadido en README.md:44-45.",
+      "evidencia": "README.md:102",
+      "severidad": "menor"
+    },
+    {
+      "descripcion": "El bloque de exportación MIDI y render WAV (plano + --interpretar con FluidSynth opcional) está duplicado entre fuga/sample.py y fuga/smc.py.",
+      "evidencia": "fuga/sample.py:146-160, fuga/smc.py:585-603",
+      "severidad": "menor"
+    }
+  ],
+  "huella_revisada": "abcba98b93e95bbc9806",
+  "independencia": "contextual",
+  "objecion_mas_fuerte": {
+    "descripcion": "En fuga/smc.py:506-515, si top_p < 1.0 recorta toda la probabilidad sobre a_t, se hace fallback a p_full para calcular z_t y muestrear; además en fuga/sample.py:87-93 la evaluación en bloque de tokens deterministas puede diferir en ~1e-6 frente a paso a paso en punto flotante.",
+    "valoracion": "No bloquea: el fallback a p_full evita muertes espurias por truncamiento de núcleo manteniendo log_z finito y sin activarse cuando len(a_t)==len(perm). Para el prefill, test_atencion_prefill_con_cache_previa_y_eje_compas valida atol=1e-4 y test_sample_prefill_reduce_forwards_y_conserva_salida junto con test_smc_una_particula_sin_plan_equivale_a_generar verifican equivalencia exacta de notas() y segs."
+  },
+  "ronda": 1,
+  "schema_version": 1,
+  "veredicto": "aprobar",
+  "verificaciones_ejecutadas": [
+    {
+      "comando": "python -m compileall -q fuga scripts tests",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m ruff check --select E,F,W,B --ignore E501 fuga tests scripts",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q tests/test_paso1_2.py",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m pytest -p no:dash --collect-only -q",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q --ignore=tests/test_cadena_final.py",
+      "resultado": "no_ejecutado"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q tests/test_cadena_final.py",
+      "resultado": "no_ejecutado"
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "base": {
+    "archivos": 0,
+    "mb": 0.0,
+    "modo": "copia"
+  },
+  "cerco": false,
+  "creado_utc": "2026-12-08T06:00:49Z",
+  "enmiendas": [],
+  "git": true,
+  "head": "797d1af538771a4388c8f51c336bfa405804a4b4",
+  "ignorar": [],
+  "ordenes_prohibidas": [],
+  "permitidos": [
+    "scripts/exportar_hf.py",
+    "fuga/train.py",
+    "fuga/model.py",
+    "fuga/sample.py",
+    "fuga/render.py",
+    "fuga/interprete.py",
+    "fuga/smc.py",
+    "README.md",
+    "tests/test_paso1_2.py"
+  ],
+  "prohibidos": [
+    "pyproject.toml",
+    ".github/",
+    "tests/test_cadena_final.py",
+    "tests/test_fuga.py",
+    "tests/test_hf.py",
+    "tests/test_interprete.py",
+    "tests/test_lanzar_runpod.py",
+    "tests/test_train.py",
+    "tests/test_train_mztrain.py",
+    "tests/test_zcheckpoints.py"
+  ],
+  "prohibidos_mtime": {
+    ".github/workflows/tests.yml": 1794283569610820200,
+    "pyproject.toml": 1795613410648795400,
+    "tests/test_cadena_final.py": 1795612233828608600,
+    "tests/test_fuga.py": 1792954158647664200,
+    "tests/test_hf.py": 1794179833025947800,
+    "tests/test_interprete.py": 1792954678591867700,
+    "tests/test_lanzar_runpod.py": 1795616705505979200,
+    "tests/test_train.py": 1793390076496180300,
+    "tests/test_train_mztrain.py": 1793365351856154100,
+    "tests/test_zcheckpoints.py": 1794173719903871700
+  },
+  "rama": "runpod-h100",
+  "schema_version": 2,
+  "sin_ignorar": [],
+  "solo_permitidos": false,
+  "sucios": {},
+  "vigilados": {}
+}

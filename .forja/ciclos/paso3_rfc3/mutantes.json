@@ -1,0 +1,79 @@
+{
+  "argv": [
+    "--repo",
+    "d:\\fuga",
+    "--cmd",
+    "python -m pytest -p no:dash -q tests/test_rfc3.py",
+    "--espec",
+    "d:\\fuga\\.forja\\espec_mutantes.json",
+    "--incluir",
+    "fuga",
+    "--incluir",
+    "scripts",
+    "--incluir",
+    "tests",
+    "--incluir",
+    "pyproject.toml"
+  ],
+  "comando": "python -m pytest -p no:dash -q tests/test_rfc3.py",
+  "cwd": "D:\\fuga",
+  "espec": "d:\\fuga\\.forja\\espec_mutantes.json",
+  "huella_arbol": "681522359f0b4956ef9b",
+  "muerto": 5,
+  "mutantes": [
+    {
+      "archivo": "fuga/ech.py",
+      "buscar": "if h is not None and dist > h:",
+      "cola_salida": ">           assert all(c[i] >= c[i + 1] - 1e-12 for i in range(len(c) - 1))\nE           assert False\nE            +  where False = all(<generator object test_costes_horizontes_monotonia.<locals>.<genexpr> at 0x0000025810577E60>)\n\ntests\\test_rfc3.py:68: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_rfc3.py::test_costes_horizontes_monotonia - assert False\n1 failed, 7 passed in 5.03s",
+      "duracion_s": 7.71,
+      "estado": "muerto",
+      "nombre": "ech_romper_monotonia",
+      "reemplazar": "if h is not None and dist < h:"
+    },
+    {
+      "archivo": "fuga/ech.py",
+      "buscar": "dp = max(-36, min(36, s_cur - s_prev))",
+      "cola_salida": "        ssm_d7 = perfil_lags_ssm(p_d7)\n>       assert ech_d7[7] < ech_orig[7]\nE       assert np.float64(0.2361111111111111) < np.float64(0.2361111111111111)\n\ntests\\test_rfc3.py:105: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_rfc3.py::test_destructores_d1_a_d7_y_punto_ciego_ssm - asse...\n1 failed, 7 passed in 4.81s",
+      "duracion_s": 7.35,
+      "estado": "muerto",
+      "nombre": "ech_romper_invariancia_t1",
+      "reemplazar": "dp = max(-36, min(36, s_cur))"
+    },
+    {
+      "archivo": "fuga/ech.py",
+      "buscar": "bl_rep = [bloques[i % ventana] for i in range(n_c)]",
+      "cola_salida": "        ssm_d7 = perfil_lags_ssm(p_d7)\n>       assert ech_d7[7] < ech_orig[7]\nE       assert np.float64(0.8486737848524308) < np.float64(0.8486737848524308)\n\ntests\\test_rfc3.py:105: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_rfc3.py::test_destructores_d1_a_d7_y_punto_ciego_ssm - asse...\n1 failed, 7 passed in 5.00s",
+      "duracion_s": 7.47,
+      "estado": "muerto",
+      "nombre": "ech_invertir_d7",
+      "reemplazar": "bl_rep = list(reversed(bloques))"
+    },
+    {
+      "archivo": "fuga/gim.py",
+      "buscar": "dp = max(-48, min(48, s_cur - s_prev))",
+      "cola_salida": "E         At index 0 diff: 524 != 508\nE         Left contains one more item: 508\nE         Use -v to get more diff\n\ntests\\test_rfc3.py:244: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_rfc3.py::test_veto_gim_smc_integracion_y_midi - assert [524...\n1 failed, 7 passed in 5.02s",
+      "duracion_s": 7.47,
+      "estado": "muerto",
+      "nombre": "gim_romper_transposicion",
+      "reemplazar": "dp = max(-48, min(48, s_cur))"
+    },
+    {
+      "archivo": "fuga/gim.py",
+      "buscar": "if not indice.contiene_hgrama(prefijo + (tok_nuevo,)):",
+      "cola_salida": "E         At index 0 diff: 524 != 508\nE         Left contains one more item: 508\nE         Use -v to get more diff\n\ntests\\test_rfc3.py:244: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_rfc3.py::test_veto_gim_smc_integracion_y_midi - assert [524...\n1 failed, 7 passed in 4.93s",
+      "duracion_s": 7.44,
+      "estado": "muerto",
+      "nombre": "gim_desactivar_veto_smc",
+      "reemplazar": "if True:"
+    }
+  ],
+  "no_aplica": 0,
+  "registrado_utc": "2026-12-08T15:22:00Z",
+  "resultado": "medido",
+  "schema_version": 1,
+  "tasa_muerte": 1.0,
+  "timeout": 0,
+  "total": 5,
+  "vivo": 0,
+  "vivos_sin_justificar": []
+}

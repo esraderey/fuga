@@ -1,0 +1,32 @@
+[
+  {
+    "nombre": "ech_romper_monotonia",
+    "archivo": "fuga/ech.py",
+    "buscar": "if h is not None and dist > h:",
+    "reemplazar": "if h is not None and dist < h:"
+  },
+  {
+    "nombre": "ech_romper_invariancia_t1",
+    "archivo": "fuga/ech.py",
+    "buscar": "dp = max(-36, min(36, s_cur - s_prev))",
+    "reemplazar": "dp = max(-36, min(36, s_cur))"
+  },
+  {
+    "nombre": "ech_invertir_d7",
+    "archivo": "fuga/ech.py",
+    "buscar": "bl_rep = [bloques[i % ventana] for i in range(n_c)]",
+    "reemplazar": "bl_rep = list(reversed(bloques))"
+  },
+  {
+    "nombre": "gim_romper_transposicion",
+    "archivo": "fuga/gim.py",
+    "buscar": "dp = max(-48, min(48, s_cur - s_prev))",
+    "reemplazar": "dp = max(-48, min(48, s_cur))"
+  },
+  {
+    "nombre": "gim_desactivar_veto_smc",
+    "archivo": "fuga/gim.py",
+    "buscar": "if not indice.contiene_hgrama(prefijo + (tok_nuevo,)):",
+    "reemplazar": "if True:"
+  }
+]

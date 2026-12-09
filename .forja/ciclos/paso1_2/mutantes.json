@@ -1,0 +1,81 @@
+{
+  "argv": [
+    "--repo",
+    "d:\\fuga",
+    "--cmd",
+    "python -m pytest -p no:dash -q tests/test_paso1_2.py",
+    "--espec",
+    "d:\\fuga\\.forja\\espec_mutantes.json",
+    "--incluir",
+    "fuga",
+    "--incluir",
+    "scripts",
+    "--incluir",
+    "tests",
+    "--incluir",
+    "pyproject.toml",
+    "--timeout",
+    "600"
+  ],
+  "comando": "python -m pytest -p no:dash -q tests/test_paso1_2.py",
+  "cwd": "D:\\fuga",
+  "espec": "d:\\fuga\\.forja\\espec_mutantes.json",
+  "huella_arbol": "abcba98b93e95bbc9806",
+  "muerto": 5,
+  "mutantes": [
+    {
+      "archivo": "scripts/exportar_hf.py",
+      "buscar": "torch>=2.4\\n",
+      "cola_salida": "parámetros=2.49M vocab=690 device=cpu precision=fp32\n  val(sub) bpn=14.482\n  val(sub) bpn=13.030\nFINAL {\"paso\": 4, \"tokens_vistos\": 1920, \"segundos\": 1, \"bits_por_nota\": 13.029863515976041, \"bits_por_token\": 7.721400602059876, \"tokens_por_nota\": 1.6875, \"notas\": 80}\nexportado a C:\\Users\\Raul\\AppData\\Local\\Temp\\pytest-of-Raul\\pytest-13180\\test_export_hf_exige_torch_2_40\\hf: 2.5M parámetros, float32, 10.1 MB en total, sha256 1dd3750fe143…\n=========================== short test summary info ===========================\nFAILED tests/test_paso1_2.py::test_export_hf_exige_torch_2_4 - AssertionError...\n1 failed, 8 passed in 44.28s",
+      "duracion_s": 47.23,
+      "estado": "muerto",
+      "nombre": "exportar-hf-torch-21",
+      "reemplazar": "torch>=2.1\\n"
+    },
+    {
+      "archivo": "fuga/train.py",
+      "buscar": "if almacen is not None and (paso % a.guardar_cada == 0 or (a.zspace_mejor and nuevo_mejor)):",
+      "cola_salida": "parámetros=2.49M vocab=690 device=cpu precision=fp32\n  zspace v0 paso 2: +5.0 MB, tienda 5.0 MB, 0.2s\n  val(sub) bpn=13.667\n  zspace v1 paso 4: +3.3 MB, tienda 8.3 MB, 0.2s\nFINAL {\"paso\": 5, \"tokens_vistos\": 2400, \"segundos\": 1, \"bits_por_nota\": 12.455570242703224, \"bits_por_token\": 7.381078662342651, \"tokens_por_nota\": 1.6875, \"notas\": 80}\n=========================== short test summary info ===========================\nFAILED tests/test_paso1_2.py::test_zspace_registra_mejor_checkpoint_fuera_de_multiplo\n1 failed, 8 passed in 39.75s",
+      "duracion_s": 42.69,
+      "estado": "muerto",
+      "nombre": "train-zspace-sin-mejor",
+      "reemplazar": "if almacen is not None and paso % a.guardar_cada == 0:"
+    },
+    {
+      "archivo": "fuga/model.py",
+      "buscar": "mascara = torch.ones((T, S), dtype=torch.bool, device=q.device).tril(S - T)",
+      "cola_salida": "E           assert False\nE            +  where False = <built-in method allclose of type object at 0x00007FFE3E1AC560>(tensor([[ 9.5771e-03,  1.4736e-01, -1.6483e-02,  ..., -4.5335e-01,\\n          2.9669e-02, -1.8435e-01],\\n        [ 5.228..., -2.5298e-01],\\n        [ 1.6171e-01,  2.0490e-01,  6.8185e-02,  ..., -5.3199e-01,\\n         -2.8521e-01, -1.3782e-01]]), tensor([[ 0.0096,  0.1474, -0.0165,  ..., -0.4533,  0.0297, -0.1843],\\n        [ 0.0523,  0.2104,  0.0903,  ...,  0.567...3969,  0.0260,  ..., -0.2655,  0.0309, -0.2328],\\n        [ 0.2028,  0.2641,  0.1169,  ..., -0.4701, -0.1919, -0.1640]]), atol=0.0001)\nE            +    where <built-in method allclose of type object at 0x00007FFE3E1AC560> = torch.allclose\n\ntests\\test_paso1_2.py:96: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_paso1_2.py::test_atencion_prefill_con_cache_previa_y_eje_compas\n1 failed, 8 passed in 43.36s",
+      "duracion_s": 46.15,
+      "estado": "muerto",
+      "nombre": "model-prefill-tril-cero",
+      "reemplazar": "mascara = torch.ones((T, S), dtype=torch.bool, device=q.device).tril(0)"
+    },
+    {
+      "archivo": "fuga/render.py",
+      "buscar": "if normalizar > 0:",
+      "cola_salida": "E            +        where <built-in method max of numpy.ndarray object at 0x000002018CC7CC90> = array([0.        , 0.0375061 , 0.07443237, ..., 0.11018372, 0.07443237,\\n       0.0375061 ], shape=(11025,), dtype=float32).max\nE            +          where array([0.        , 0.0375061 , 0.07443237, ..., 0.11018372, 0.07443237,\\n       0.0375061 ], shape=(11025,), dtype=float32) = <ufunc 'absolute'>(array([ 0.        ,  0.0375061 ,  0.07443237, ..., -0.11018372,\\n       -0.07443237, -0.0375061 ], shape=(11025,), dtype=float32))\nE            +            where <ufunc 'absolute'> = np.abs\n\ntests\\test_paso1_2.py:251: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_paso1_2.py::test_fluidsynth_backend_hermetico_cli_y_local\n1 failed, 8 passed in 40.90s",
+      "duracion_s": 43.8,
+      "estado": "muerto",
+      "nombre": "render-fluidsynth-sin-normalizar",
+      "reemplazar": "if False and normalizar > 0:"
+    },
+    {
+      "archivo": "fuga/smc.py",
+      "buscar": "p.logw += math.log(z_t)",
+      "cola_salida": "E        +    where <built-in function isfinite> = math.isfinite\nE        +    and   0.0 = ResultadoSMC(dec=<fuga.tokenizer.Decodificador object at 0x000002AFF2E15010>, indice=0, pesos=[1.0], log_z=0.0, ess_por_compas=[1.0, 1.0], reamuestreos=0, particulas_vivas=1).log_z\nE        +  and   0.0 = ResultadoSMC(dec=<fuga.tokenizer.Decodificador object at 0x000002AFF2E15010>, indice=0, pesos=[1.0], log_z=0.0, ess_por_compas=[1.0, 1.0], reamuestreos=0, particulas_vivas=1).log_z\n\ntests\\test_paso1_2.py:359: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_paso1_2.py::test_smc_pesos_log_z_y_muestreo_proporcional - ...\n1 failed, 8 passed in 34.49s",
+      "duracion_s": 37.39,
+      "estado": "muerto",
+      "nombre": "smc-sin-log-z",
+      "reemplazar": "p.logw += 0.0"
+    }
+  ],
+  "no_aplica": 0,
+  "registrado_utc": "2026-12-08T06:25:58Z",
+  "resultado": "medido",
+  "schema_version": 1,
+  "tasa_muerte": 1.0,
+  "timeout": 0,
+  "total": 5,
+  "vivo": 0,
+  "vivos_sin_justificar": []
+}

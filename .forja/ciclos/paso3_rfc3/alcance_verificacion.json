@@ -1,0 +1,37 @@
+{
+  "archivos": {
+    "README.md": "propio_en_alcance",
+    "ensayo/prerregistro_rfc3.md": "propio_en_alcance",
+    "ensayo/rfc3_informe.md": "propio_en_alcance",
+    "ensayo/rfc3_resultados.json": "propio_en_alcance",
+    "fuga/ech.py": "propio_en_alcance",
+    "fuga/gim.py": "propio_en_alcance",
+    "rfc/RFC-FUGA-3.md": "propio_en_alcance",
+    "scripts/ensayo_rfc3.py": "propio_en_alcance",
+    "tests/test_rfc3.py": "propio_en_alcance"
+  },
+  "argv": [
+    "verificar",
+    "--repo",
+    "d:\\fuga"
+  ],
+  "cambios_propios": [
+    "README.md",
+    "ensayo/prerregistro_rfc3.md",
+    "ensayo/rfc3_informe.md",
+    "ensayo/rfc3_resultados.json",
+    "fuga/ech.py",
+    "fuga/gim.py",
+    "rfc/RFC-FUGA-3.md",
+    "scripts/ensayo_rfc3.py",
+    "tests/test_rfc3.py"
+  ],
+  "cwd": "D:\\fuga",
+  "declarados_sin_cambio": [],
+  "enmiendas": [],
+  "hallazgos": [],
+  "huella_arbol": "681522359f0b4956ef9b",
+  "no_declarados": [],
+  "schema_version": 2,
+  "violaciones": 0
+}

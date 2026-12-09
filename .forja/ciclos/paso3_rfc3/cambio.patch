@@ -1,0 +1,3288 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -8,14 +8,16 @@
+   la propuesta está en `expedicion/propuesta_D1.md` y su falsación en `ensayo/`.
+ - **RFC-FUGA-2** — intérprete FUGA-I: capa determinista de ejecución expresiva (implementada en `fuga/interprete.py`)
+   y refinador PxT propuesto. Texto: [`rfc/RFC-FUGA-2.md`](rfc/RFC-FUGA-2.md).
+-- **RFC-FUGA-3** — medición (escalera metamórfica) y salvaguardas (guardia de memorización, datos, marco legal). Texto no
+-  incluido; los residuos de investigación están en `expedicion/innovador_B.md` (B2, B3) y en las críticas cruzadas.
++- **RFC-FUGA-3** — medición y salvaguardas: escalera metamórfica (`D1..D7` y `T1..T6`), espectro por horizonte (`ECH`),
++  baselines justos (`C64/C0`, `SSM-lag`) y guardia invariante de memorización (`GIM`: deduplicación, auditoría
++  contra nulo humano y veto SMC `veto_gim_smc`) implementados en [`fuga/ech.py`](fuga/ech.py) y [`fuga/gim.py`](fuga/gim.py).
++  Texto: [`rfc/RFC-FUGA-3.md`](rfc/RFC-FUGA-3.md); ensayo CPU pre-registrado: [`ensayo/rfc3_informe.md`](ensayo/rfc3_informe.md).
+ 
+ ## Instalación y pruebas
+ 
+ ```bash
+ pip install -e ".[corpus,dev]"   # corpus = music21 (extracción y juez tonal); dev = pytest y ruff
+-pytest -q                        # 86 tests; dos de ellos solo corren con CUDA
++pytest -q                        # 94 tests; dos de ellos solo corren con CUDA
+ ```
+ 
+ Requisitos: Python ≥ 3.10, torch ≥ 2.4 (usa `F.rms_norm`), numpy, mido. El paquete, los tests y los scripts corren en
+@@ -53,6 +55,9 @@
+ # evaluación pre-registrada (ensayo/prerregistro.md) → ensayo/resultados.json
+ python scripts/ensayo.py --datos data/corpus_pd.jsonl --runs runs/base runs/eco runs/fant runs/eco_rel \
+   --out ensayo/resultados.json --audio_dir ensayo/audio
++
++# escalera metamórfica ECH (E3-0) y auditoría invariante GIM (E2-0) → ensayo/rfc3_resultados.json
++python scripts/ensayo_rfc3.py --datos data/corpus_pd.jsonl --out ensayo/rfc3_resultados.json
+ ```
+ 
+ ## Representación
+@@ -99,14 +104,14 @@
+ - **Modelo publicado** (`ensayo/fuga_s_final.md`): https://huggingface.co/esraderey/fuga-s-eco-rel, FUGA-S eco_rel
+   entrenado en una L40S de RunPod; 3,362 bits por nota en validación y 3,645 en test. Se descarga y genera con
+   `python -m fuga.sample --ckpt <carpeta descargada>`.
+-- **Pendiente para producción**: cargadores de Lakh/PDMX, ediciones DEL/ADD, decodificador SMC, destructor D7 de la
+-  escalera metamórfica, salvaguardas de RFC-FUGA-3 y el refinador PxT de RFC-FUGA-2.
++- **Pendiente para producción**: cargadores de Lakh/PDMX, ediciones DEL/ADD, pérdida *goldfish* invariante en GPU (`E2-1`
++  de RFC-FUGA-3), estratificación de `KAD-forma` y el refinador PxT de RFC-FUGA-2.
+ 
+ ## Documentos
+ 
+ | Carpeta | Contenido |
+ | --- | --- |
+-| `rfc/` | RFC-FUGA-2 (intérprete) |
++| `rfc/` | RFC-FUGA-2 (intérprete) y RFC-FUGA-3 (medición y salvaguardas) |
+ | `expedicion/` | `MAPA.md` (mapa del territorio, con la ampliación del intérprete), reportes S1–S6, propuestas, críticas cruzadas, verificaciones y la revisión adversarial G4 |
+ | `ensayo/` | pre-registro, resultados crudos, informe de cierre, pruebas de escala y audio de muestra |
+ | `runs/` | los cuatro checkpoints nano del ensayo (10 MB cada uno) |
+diff --git a/ensayo/prerregistro_rfc3.md b/ensayo/prerregistro_rfc3.md
+new file mode 100644
+--- /dev/null
++++ b/ensayo/prerregistro_rfc3.md
+@@ -0,0 +1,77 @@
++# Pre-registro del ensayo RFC-FUGA-3 (CPU) — fijado antes de ejecutar los experimentos
++
++Fecha de fijación: 2026-12-08  
++Semilla maestra: `20261208`  
++Corpus: `data/corpus_pd.jsonl` (14,955 piezas de dominio público; partición determinista por archivo vía `fuga.data.particion`: `train` 14,102 / `val` 375 / `test` 478).  
++Muestras generadas disponibles en disco: `muestras/final_publicado/muestra_??.mid` (6 piezas) y `muestras/fuga_s_rel_3h/romantico12/muestra_??.mid` (12 piezas).
++
++---
++
++## 1. Experimento E3-0 — Escalera metamórfica de medición (ECH vs baselines)
++
++### 1.1 Muestras fijas
++- Elegibilidad: piezas con $\ge 16$ compases (recortadas a un máximo de 64 compases en el cálculo de espectros para mantener costo lineal acotado en CPU).
++- $R_{\text{ref}}$: 500 piezas muestreadas uniformemente sin reemplazo con semilla `20261208` desde `train` ($\ge 16$ compases; 8,053 elegibles).
++- $R_{\text{eval}}$: 500 piezas muestreadas uniformemente sin reemplazo con semilla `20261209` desde `val ∪ test` ($\ge 16$ compases; 588 elegibles).
++
++### 1.2 Métricas comparadas
++1. **ECH (24 dimensiones)**: espectro LZ77 por horizontes $L \in \{1, 2, 4, 8, 16, 32, 64, \infty\}$ sobre 3 vistas invariantes $(A, B, H)$:
++   - $A$: skyline melódico invariante (intervalo cromático del evento más agudo en ventana simultánea + log-ratio de IOI cuantizado a 1/12 de octava).
++   - $B$: textura acórdica invariante (cardinalidad simultánea acotada + conjunto de intervalos sobre el bajo + log-ratio de duración media).
++   - $H$: secuencia armónica cuantizada por compás con perfil de clases de altura normalizado por rotación respecto a tónica Krumhansl–Kessler estimada por pieza.
++2. **Baseline `C64/C0` (3 dimensiones)**: compresibilidad global a largo horizonte ($L = \infty$, es decir, $L = 64$ / longitud total sobre la misma concatenación de vistas $(A, B, H)$) sin espectro multiescala. Es el control justo para aislar si el espectro por horizontes aporta sobre compresión invariante global.
++3. **Baseline `SSM-lag` (7 dimensiones)**: perfil de auto-similitud armónica de la vista $H$ para lags $l \in \{1, 2, 4, 8, 16\}$ compases, media y entropía del perfil. Representa la familia de métricas estructurales por repetición de RFC-FUGA-1.
++
++Para cada métrica se estandarizan sus dimensiones con media y desviación estándar de $R_{\text{ref}}$ ($\varepsilon = 10^{-6}$) y se puntúa cada pieza $x$ mediante distancia media a sus $k = 5$ vecinos más cercanos en $R_{\text{ref}}$ (`puntaje_anomalia`, detección bilateral en el espacio espectral). Para diferencias distribucionales se reporta además $\text{MMD}^2$ con kernel RBF multiescala sobre las medianas de distancias de $R_{\text{ref}}$.
++
++### 1.3 Destructores ($D_1..D_7$) y transformaciones invariantes ($T_1..T_6$)
++Aplicados deterministamente por pieza sobre $R_{\text{eval}}$:
++- `D1`: barajado global de tiempos y compases (rompe melodía, armonía y forma).
++- `D2`: colapso rítmico manteniendo clases de altura pero reasignando duraciones uniformes/permutadas.
++- `D3`: perturbación tonal local ($\pm 2..5$ semitonos aleatorios por nota; rompe armonía local).
++- `D4`: permutación de compases completos (preserva estructura $\le 1$ compás; rompe forma $\ge 2$ compases).
++- `D5`: permutación de bloques de 4 compases (preserva estructura $\le 4$ compases; rompe forma $\ge 8$ compases).
++- `D6`: collage cruzado entre pares distintos de $R_{\text{eval}}$ (primera mitad de $x_i$ + segunda mitad de $x_j$).
++- `D7`: repetición periódica degenerada de los primeros 4 compases repetidos hasta cubrir toda la pieza (control adversarial frente a métricas por auto-similitud).
++- `T1`: transposición uniforme $+k$ semitonos ($k \in \{1..11\}$).
++- `T2`: escalado uniforme de tempo $\times \alpha$ ($\alpha \in \{0.70, 1.35\}$) preservando proporciones temporales.
++- `T3`: recorte de silencio inicial antes del primer ataque.
++- `T4`: truncamiento de cola manteniendo los primeros $N \ge 16$ compases.
++- `T5`: microtiming continuo gaussiano $\mathcal{N}(0, 0.005\,\text{s})$ acotado en $\pm 0.010\,\text{s}$ en tiempo continuo.
++- `T6`: re-segmentación / desplazamiento métrico manteniendo intervalos e IOI relativos.
++
++### 1.4 Criterios de falsación para E3-0
++
++| Id | Hipótesis | Criterio pre-registrado | Consecuencia si falla |
++|---|---|---|---|
++| KE1 | El espectro ECH separa destructores de forma mejor que el baseline global `C64/C0` | $\text{AUC}(\text{ECH}, D_4) \ge 0.80$, $\text{AUC}(\text{ECH}, D_5) \ge 0.80$, y $\Delta\text{AUC}(\text{ECH} - \text{C64/C0})$ con IC95 pareado (1,000 réplicas bootstrap) $> 0$ en al menos uno de $D_4$ o $D_5$ sin caer en el otro | Se retira la superioridad del espectro multiescala sobre compresión invariante global |
++| KE2 | ECH resuelve el punto ciego de repetición degenerada `D7` | $\text{AUC}(\text{ECH}, D_7) \ge 0.85$ y $\text{AUC}(\text{ECH}, D_7) > \text{AUC}(\text{SSM-lag}, D_7)$ (o `SSM-lag` cae por debajo de $0.75$ mientras ECH supera $0.85$) | El protocolo ECH no cierra el fallo de `D7` |
++| KE3 | Invariancia bajo `T1..T6` | Para cada $T_k \in \{T_1..T_6\}$, tasa de falsos positivos al umbral del 5% de $R_{\text{ref}}$ $\le 0.10$ ($\le 0.08$ en $T_1, T_2, T_3, T_5$) y $\text{AUC}(R_{\text{eval}}, T_k) < 0.60$ | Revisión de invariancias antes de normar el RFC |
++| KE4 | Monotonía y no-degeneración del espectro | 100% de piezas en $R_{\text{eval}}$ cumplen $C(L_1) \ge C(L_2)$ para $L_1 < L_2$ dentro de $10^{-12}$ | Defecto en el estimador de coste por horizonte |
++
++---
++
++## 2. Experimento E2-0 — Auditoría de memorización invariante (GIM) y deduplicación
++
++### 2.1 Corpus, representación e índice
++- Secuencia skyline invariante $\varphi_A(x) = [(\Delta p_i, \Delta\tau^{\text{bin}}_i)]$: intervalos cromáticos del evento más agudo + log-ratio de IOI en 12 bins por octava.
++- Índice invertido de 4-gramas sobre todas las piezas de `train` ($N = 14,102$), con frecuencia documental por origen (`pieza["id"].split("#")[0]`) y cálculo de coincidencia continua máxima $\lambda(x)$ por pieza evaluada.
++- Nulo humano: 478 piezas de `test` evaluadas contra `train` para fijar el umbral $h^*$ donde la tasa humana de falsas alarmas ($\lambda(x) \ge h^*$) sea $\le 5\%$ (entre $h \in \{6, 8, 10, 12, 16\}$).
++
++### 2.2 Deduplicación y muestras evaluadas
++- Comparación en `train` de clusters duplicados (`umbral_jaccard = 0.50` sobre 8-gramas) usando tuplas crudas de notas frente a secuencia invariante $\varphi_A$.
++- Control positivo sintético: 16 piezas de `train` sometidas a transposición $+5$ st y tempo $\times 1.25$ (deben recuperarse con $\lambda \ge 12$).
++- Auditoría sobre las 18 muestras MIDI generadas (`6` de `muestras/final_publicado/` + `12` de `muestras/fuga_s_rel_3h/romantico12/`), reportando $\lambda(x)$, ERR ($\text{tasa}_{\text{gen}}(h) / \text{tasa}_{\text{humano}}(h)$) y cualquier coincidencia por encima de $h^*$.
++
++### 2.3 Criterios de falsación para E2-0
++
++| Id | Hipótesis | Criterio pre-registrado | Consecuencia si falla |
++|---|---|---|---|
++| KG1 | La representación invariante detecta copias transpuestas/escaladas y duplicados que la huella cruda omite | 100% de las 16 copias transpuestas/escaladas recuperadas con $\lambda \ge 12$ (vs 0% por huella cruda) y mayor o estrictamente distinto conjunto de duplicados en `train` respecto a la huella cruda | Defecto en $\varphi_A$ o en la cuantización temporal |
++| KG2 | Calibración del nulo humano y diagnóstico cuantitativo sobre muestras generadas | Distribución empírica de $\lambda$ completa en `test` humano ($N=478$), umbral $h^*$ calibrado a tasa humana $\le 5\%$, y reporte íntegro de ERR y coincidencias en las 18 muestras generadas | Auditoría incompleta para RFC-FUGA-3 |
++
++---
++
++## 3. Regla de inmutabilidad
++
++Este archivo se sella criptográficamente con `forja_estado.py sellar` antes de ejecutar `scripts/ensayo_rfc3.py`. No se reajustarán umbrales ni se editará este prerregistro tras observar resultados.
+diff --git a/ensayo/rfc3_informe.md b/ensayo/rfc3_informe.md
+new file mode 100644
+--- /dev/null
++++ b/ensayo/rfc3_informe.md
+@@ -0,0 +1,86 @@
++# Informe del ensayo CPU pre-registrado RFC-FUGA-3 (`E3-0` y `E2-0`)
++
++Fecha de ejecución: 2026-12-08  
++Pre-registro sellado: [`ensayo/prerregistro_rfc3.md`](prerregistro_rfc3.md) (`sha256: c39ae90573ab97aec586a2dd25a91d5417eab658854bb7703e16cb2bb4414053`)  
++Artefacto de resultados: [`ensayo/rfc3_resultados.json`](rfc3_resultados.json)  
++Duración total en CPU: **173.41 s** (`E3-0`: 155.23 s; `E2-0`: 18.18 s)
++
++---
++
++## 1. Resumen ejecutivo de criterios pre-registrados
++
++Todos los umbrales fueron fijados antes de ejecutar [`scripts/ensayo_rfc3.py`](../scripts/ensayo_rfc3.py) y no se ajustaron *post hoc*.
++
++| Criterio | Hipótesis / comprobación | Resultado observado | Veredicto |
++|---|---|---|---|
++| **KE1** | ECH supera al baseline global `C64/C0` en `D4` y `D5` con `AUC >= 0.80` | ECH `D4=0.445`, `D5=0.456` vs `C64/C0` `D4=0.608`, `D5=0.508` (`ECH` gana en `D2` con `ΔAUC=+0.171`, IC95 `[+0.142, +0.197]`) | **NO PASA** (se retira superioridad no estratificada de ECH sobre `C64/C0` en mezcla de géneros) |
++| **KE2** | ECH detecta el bucle periódico degenerado `D7` (`AUC >= 0.85`) frente a métrica direccional por auto-similitud | ECH `AUC=0.998`, `FPR@q95=1.000`, `MMD²=0.721` (`p=0.005`) vs `SSM_direccional` `AUC=0.143` (sube similitud de `0.466` a `0.663`) | **PASA** |
++| **KE3** | Invariancia bajo `T1..T6` (`FPR@q95 <= 0.08` en `T1,T2,T3,T5`, `<= 0.10` en `T4,T6`; `AUC < 0.60`) | `T1..T4, T6` cumplen estrictamente (`AUC=0.497..0.500`, `FPR=0.044..0.056`); `T5` obtiene `AUC=0.578 < 0.60` y `FPR=0.098` (0.018 sobre 0.08; `C64/C0` cae a `0.246`) | **NO PASA** (desviación de `+0.018` en `T5` respecto al tope `0.08`) |
++| **KE4** | Monotonía estricta $C(L_1) \ge C(L_2)$ en 100% de piezas reales (`500 × 3` vistas) | **0** violaciones de monotonía en `R_eval` | **PASA** |
++| **KG1** | Control positivo transpuesto+tempo (`inv=100%`, `crudo=0%`) y mayor detección invariante de duplicados | Invariante recupera **16/16 (`100%`)** (`λ ∈ [26, 123]`) vs crudo **3/16 (`18.75%`)**; en `train` halla `757` pares / `597` clústeres vs `526` / `427` crudos (`+43.9%` pares, `205` clústeres solo invariantes) | **NO PASA** (solo por `crudo > 0`: existen variantes ya transpuestas en `train`) |
++| **KG2** | Calibración del nulo humano (`test`, $N=478$) y auditoría de muestras generadas (`N=36` MIDI) | Nulo humano `p50=8`, `p95=58`, `p99=128.6`, `máx=179` (`h*=16`); 36 muestras generadas tienen `λ_max <= 8` (`0` alertas, `ERR(16)=0.0`) | **PASA** |
++
++---
++
++## 2. Detalle del experimento `E3-0` — Escalera metamórfica (`D1..D7`, `T1..T6`)
++
++Muestras: $R_{\text{ref}} = 500$ piezas de `train` ($\ge 16$ compases, semilla `20261208`) y $R_{\text{eval}} = 500$ piezas de `val ∪ test` ($\ge 16$ compases, semilla `20261209`). En `R_eval` limpio, el error de referencia al percentil 95 de `R_ref` (`q95`) fue `0.046` (`ECH`), `0.082` (`C64/C0`) y `0.042` (`SSM-lag`).
++
++### 2.1 Respuesta ante destructores (`D1..D7`)
++
++| Destructor | ECH `AUC_knn` | ECH `AUC_rbf` | ECH `MMD²` | `C64/C0` `AUC_knn` | `ΔAUC (ECH − C64)` [IC95] | `SSM-lag` `AUC_knn` | `SSM_direccional` AUC |
++|---|---:|---:|---:|---:|---|---:|---:|
++| `D1` (barajado notas) | 0.719 | 0.741 | 0.234 | **0.902** | −0.183 `[−0.207, −0.159]` | 0.390 | 0.555 |
++| `D2` (colapso rítmico) | **0.901** | 0.741 | 0.232 | 0.731 | **+0.171 `[+0.142, +0.197]`** | 0.694 | 0.376 |
++| `D3` (ruido tonal ±2..5) | 0.886 | 0.817 | 0.362 | **0.956** | −0.070 `[−0.085, −0.056]` | 0.541 | 0.806 |
++| `D4` (permuta compases) | 0.445 | 0.509 | 0.048 | 0.608 | −0.163 `[−0.200, −0.122]` | 0.421 | 0.576 |
++| `D5` (permuta blq. 4) | 0.456 | 0.473 | 0.006 | 0.508 | −0.052 `[−0.097, −0.010]` | 0.470 | 0.559 |
++| `D6` (collage cruzado) | 0.583 | 0.523 | 0.048 | 0.595 | −0.012 `[−0.047, +0.026]` | 0.492 | 0.597 |
++| `D7` (bucle 4 compases) | **0.998** | 0.947 | 0.721 | 0.998 | +0.001 `[−0.001, +0.003]` | 0.976 | **0.143** |
++
++**Lectura técnica de `KE1` y `KE2`:**
++1. En un corpus heterogéneo no estratificado como `corpus_pd` (`music21 core`, donde conviven corales de Bach breves con baja repetición inter-compás y movimientos clásicos repetitivos), destruir coherencia de 1 a 4 compases (`D4`, `D5`) mueve las piezas repetitivas hacia la región de densidad alta de piezas no repetitivas, de modo que la distancia k-NN global de `24` dimensiones pierde separación frente a las `3` dimensiones globales `C64/C0` (confirmando el riesgo `R4` de mezcla de géneros ya anticipado en `innovador_B.md`). En cambio, el espectro multiescala sí supera de forma nítida a `C64/C0` en `D2` (`ΔAUC = +0.171`).
++2. `D7` cumple exactamente el objetivo de la enmienda X2: la métrica direccional clásica de auto-similitud (`SSM_direccional`, tipo RFC-FUGA-1) sube artificialmente su puntuación de `0.466` a `0.663` (`AUC = 0.143`), premiando el bucle degenerado como "más estructurado", mientras la detección bilateral (`ECH`, `C64/C0` y `SSM-lag` con referencia `k-NN`) lo separa casi perfectamente (`AUC >= 0.976`, `100%` detectado en `ECH` y `C64/C0`).
++
++### 2.2 Invariancia bajo transformaciones preservadoras de forma (`T1..T6`)
++
++| Transformación | ECH `AUC_knn` | ECH `FPR@q95` | `C64/C0` `AUC_knn` | `C64/C0` `FPR@q95` | `SSM-lag` `FPR@q95` |
++|---|---:|---:|---:|---:|---:|
++| `T1` (transposición) | 0.500 | **0.046** | 0.500 | 0.082 | 0.042 |
++| `T2` (tempo ×0.70..1.35) | 0.500 | **0.044** | 0.500 | 0.084 | 0.042 |
++| `T3` (corte/silencio inicial) | 0.500 | **0.046** | 0.499 | 0.078 | 0.042 |
++| `T4` (truncamiento cola) | 0.497 | **0.056** | 0.483 | 0.098 | 0.044 |
++| `T5` (microtiempo ±10 ms) | 0.578 | **0.098** | 0.638 | **0.246** | 0.040 |
++| `T6` (resolución `tpq×2`) | 0.500 | **0.046** | 0.500 | 0.082 | 0.042 |
++
++Bajo `T1, T2, T3, T6` la invariancia es exacta (`AUC = 0.500`, `MMD² p = 1.0`). Bajo microtiempo continuo `T5`, `ECH` multiplica la estabilidad frente a `C64/C0` (`FPR 0.098` frente a `0.246`, aunque supera en `0.018` el límite pre-registrado de `0.08`).
++
++---
++
++## 3. Detalle del experimento `E2-0` — Auditoría GIM y deduplicación
++
++### 3.1 Control positivo y deduplicación en `train` ($N = 14{,}102$)
++
++- **Control positivo (`N = 16`, `+5 st` y `tempo × 1.25`):** `secuencia_invariante` (`φ_A`) recuperó **16/16 (`100%`)** con longitudes continuas `λ ∈ [26, 123]`. La búsqueda cruda de 8-gramas coincidió en **3/16 (`18.75%`)** debido a que `corpus_pd` ya contiene arreglos/variantes previas en otras tonalidades dentro de `essenFolksong`, fallando únicamente el criterio literal `crudo == 0.0` de `KG1`.
++- **Deduplicación (`h = 8`, Jaccard $\ge 0.50$):**
++  - Modo **invariante (`φ_A`)**: `597` clústeres multi-pieza (`1,263` piezas implicadas, `757` pares duplicados, `13,436` clústeres totales).
++  - Modo **crudo**: `427` clústeres multi-pieza (`894` piezas implicadas, `526` pares duplicados, `13,635` clústeres totales).
++  - Ganancia neta: **+43.9% pares duplicados**, **+41.3% piezas agrupadas** y **205 clústeres estrictamente invariantes** invisibles a la huella cruda.
++
++### 3.2 Nulo humano (`test`, $N = 478$) y auditoría de 36 muestras generadas
++
++Las carpetas examinadas (`muestras/final_publicado` y `muestras/fuga_s_rel_3h/romantico12`) contienen **36 archivos MIDI** (incluyendo pares base y `_romantico.mid` pasados por FUGA-I):
++
++- **Nulo humano (`test` contra `train`):** media `16.79`, mediana `8.0`, `p95 = 58.0`, `p99 = 128.61`, máximo `179`. Tasas empíricas $\ge h$: `h=6: 95.2%`, `h=8: 58.6%`, `h=10: 42.7%`, `h=12: 32.4%`, `h=16: 24.7%`. La cola larga se explica porque `corpus_pd` no está deduplicado por melodía/tema entre particiones (variantes de `essenFolksong`, `oneills1850` y arreglos cercanos cruzan `train` y `test`).
++- **Muestras generadas (`N = 36`):** rango completo `λ ∈ [0, 8]` (`λ_max = 8`, en tres muestras con patrones cortos `df_origen = 3, 161, 168`).
++  - `tasa_gen`: `h=6: 41.7%`, `h=8: 8.3%`, `h=10: 0.0%`, `h=12: 0.0%`, `h=16: 0.0%`.
++  - `ERR` ($\text{tasa}_{\text{gen}} / \text{tasa}_{\text{humano}}$): `ERR(6) = 0.438`, `ERR(8) = 0.142`, **`ERR(10) = ERR(12) = ERR(16) = 0.0`**.
++  - **Alertas sobre umbral `h* = 16`:** **0 de 36**. Además, los renders `_romantico.mid` reducen sistemáticamente la coincidencia exacta frente a su contraparte plana al variar el fraseo temporal.
++
++---
++
++## 4. Conclusiones para RFC-FUGA-3
++
++1. **Queda probado (`KE2`, `KE4`):** `D7` cierra el punto ciego de las métricas de auto-similitud tipo RFC-FUGA-1 y `costes_horizontes` garantiza monotonía exacta sin coste GPU.
++2. **Se retira sin ambages (`KE1`, `KE3`):** sobre un corpus mixto sin estratificar, el vector completo de 24 dimensiones de `ECH` no supera al baseline invariante global `C64/C0` en `D4/D5` (sí en `D2`), y su invariancia bajo microtiempo `T5` alcanza `FPR = 0.098` (superior a `0.08`, aunque mucho mejor que `C64/C0` con `0.246`). Para comparar sistemas en el futuro se exige estratificación previa por género/longitud (`R4`).
++3. **Deduplicación invariante obligatoria (`E2-0`):** la auditoría GIM detectó que el corpus actual `corpus_pd` comparte duplicados transpuestos y filtraciones entre `train` y `test` que elevan el nulo humano (`24.7%` a `λ >= 16`), por lo que la deduplicación invariante por `φ_A` pasa a ser requisito obligatorio previo al entrenamiento y particionado de nuevos corpus (Lakh/PDMX).
+diff --git a/ensayo/rfc3_resultados.json b/ensayo/rfc3_resultados.json
+new file mode 100644
+--- /dev/null
++++ b/ensayo/rfc3_resultados.json
+@@ -0,0 +1,1018 @@
++{
++  "prerregistro": "ensayo/prerregistro_rfc3.md",
++  "semilla": 20261208,
++  "E3_0": {
++    "n_ref": 500,
++    "n_eval": 500,
++    "duracion_s": 155.23,
++    "violaciones_monotonia": 0,
++    "umbrales_q95": {
++      "ECH": 2.1455052923008817,
++      "C64_C0": 0.4230292453845022,
++      "SSM_lag": 1.5453698560760347
++    },
++    "eval_fpr_q95": {
++      "ECH": 0.046,
++      "C64_C0": 0.082,
++      "SSM_lag": 0.042
++    },
++    "destructores": {
++      "D1": {
++        "ECH": {
++          "auc_knn": 0.719384,
++          "auc_rbf": 0.74104,
++          "fpr_q95": 0.244,
++          "mmd2": 0.23379118725504144,
++          "mmd2_p": 0.004975124378109453
++        },
++        "C64_C0": {
++          "auc_knn": 0.90228,
++          "auc_rbf": 0.805684,
++          "fpr_q95": 0.674,
++          "mmd2": 0.3508108449283732,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_lag": {
++          "auc_knn": 0.38958,
++          "auc_rbf": 0.388496,
++          "fpr_q95": 0.014,
++          "mmd2": 0.013861908120138544,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_direccional": {
++          "auc_menor_es_anomalo": 0.554656,
++          "media_eval": 0.46554483385409345,
++          "media_destruido": 0.4401573967612245
++        },
++        "delta_auc_ech_vs_c64": {
++          "delta_auc": -0.18289599999999995,
++          "ic95": [
++            -0.20742769999999994,
++            -0.15891319999999995
++          ]
++        },
++        "delta_auc_rbf_ech_vs_c64": {
++          "delta_auc": -0.06464399999999992,
++          "ic95": [
++            -0.07594959999999991,
++            -0.05459830000000009
++          ]
++        }
++      },
++      "D2": {
++        "ECH": {
++          "auc_knn": 0.901232,
++          "auc_rbf": 0.741268,
++          "fpr_q95": 0.596,
++          "mmd2": 0.23192004871028804,
++          "mmd2_p": 0.004975124378109453
++        },
++        "C64_C0": {
++          "auc_knn": 0.730584,
++          "auc_rbf": 0.66624,
++          "fpr_q95": 0.444,
++          "mmd2": 0.16282396152825096,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_lag": {
++          "auc_knn": 0.693964,
++          "auc_rbf": 0.832448,
++          "fpr_q95": 0.296,
++          "mmd2": 0.22151237432410997,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_direccional": {
++          "auc_menor_es_anomalo": 0.375884,
++          "media_eval": 0.46554483385409345,
++          "media_destruido": 0.5385920750244305
++        },
++        "delta_auc_ech_vs_c64": {
++          "delta_auc": 0.17064800000000002,
++          "ic95": [
++            0.14218389999999997,
++            0.19700619999999996
++          ]
++        },
++        "delta_auc_rbf_ech_vs_c64": {
++          "delta_auc": 0.07502799999999998,
++          "ic95": [
++            0.05967139999999995,
++            0.09463890000000005
++          ]
++        }
++      },
++      "D3": {
++        "ECH": {
++          "auc_knn": 0.885928,
++          "auc_rbf": 0.816608,
++          "fpr_q95": 0.63,
++          "mmd2": 0.36151420142393664,
++          "mmd2_p": 0.004975124378109453
++        },
++        "C64_C0": {
++          "auc_knn": 0.956092,
++          "auc_rbf": 0.874268,
++          "fpr_q95": 0.874,
++          "mmd2": 0.4795184894238511,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_lag": {
++          "auc_knn": 0.540692,
++          "auc_rbf": 0.55416,
++          "fpr_q95": 0.114,
++          "mmd2": 0.17557104991168027,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_direccional": {
++          "auc_menor_es_anomalo": 0.805532,
++          "media_eval": 0.46554483385409345,
++          "media_destruido": 0.30200383427549105
++        },
++        "delta_auc_ech_vs_c64": {
++          "delta_auc": -0.070164,
++          "ic95": [
++            -0.08517400000000003,
++            -0.05584170000000001
++          ]
++        },
++        "delta_auc_rbf_ech_vs_c64": {
++          "delta_auc": -0.057660000000000045,
++          "ic95": [
++            -0.0658456,
++            -0.04859479999999997
++          ]
++        }
++      },
++      "D4": {
++        "ECH": {
++          "auc_knn": 0.44512,
++          "auc_rbf": 0.509352,
++          "fpr_q95": 0.026,
++          "mmd2": 0.04803797365927709,
++          "mmd2_p": 0.004975124378109453
++        },
++        "C64_C0": {
++          "auc_knn": 0.608036,
++          "auc_rbf": 0.561136,
++          "fpr_q95": 0.13,
++          "mmd2": 0.07967743870416011,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_lag": {
++          "auc_knn": 0.420828,
++          "auc_rbf": 0.430128,
++          "fpr_q95": 0.01,
++          "mmd2": 0.017727909584380752,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_direccional": {
++          "auc_menor_es_anomalo": 0.576052,
++          "media_eval": 0.46554483385409345,
++          "media_destruido": 0.4299022976827544
++        },
++        "delta_auc_ech_vs_c64": {
++          "delta_auc": -0.162916,
++          "ic95": [
++            -0.19980980000000004,
++            -0.12246700000000003
++          ]
++        },
++        "delta_auc_rbf_ech_vs_c64": {
++          "delta_auc": -0.05178399999999994,
++          "ic95": [
++            -0.06752759999999992,
++            -0.036751800000000015
++          ]
++        }
++      },
++      "D5": {
++        "ECH": {
++          "auc_knn": 0.456112,
++          "auc_rbf": 0.47338,
++          "fpr_q95": 0.028,
++          "mmd2": 0.006282012737808262,
++          "mmd2_p": 0.004975124378109453
++        },
++        "C64_C0": {
++          "auc_knn": 0.507904,
++          "auc_rbf": 0.480272,
++          "fpr_q95": 0.074,
++          "mmd2": 0.007466197684561804,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_lag": {
++          "auc_knn": 0.469632,
++          "auc_rbf": 0.459452,
++          "fpr_q95": 0.03,
++          "mmd2": 0.007394522771608125,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_direccional": {
++          "auc_menor_es_anomalo": 0.558652,
++          "media_eval": 0.46554483385409345,
++          "media_destruido": 0.4371336349393041
++        },
++        "delta_auc_ech_vs_c64": {
++          "delta_auc": -0.051792000000000005,
++          "ic95": [
++            -0.09679249999999998,
++            -0.010359899999999997
++          ]
++        },
++        "delta_auc_rbf_ech_vs_c64": {
++          "delta_auc": -0.006891999999999954,
++          "ic95": [
++            -0.02138649999999996,
++            0.008455399999999958
++          ]
++        }
++      },
++      "D6": {
++        "ECH": {
++          "auc_knn": 0.582998,
++          "auc_rbf": 0.522614,
++          "fpr_q95": 0.094,
++          "mmd2": 0.04840621835087666,
++          "mmd2_p": 0.004975124378109453
++        },
++        "C64_C0": {
++          "auc_knn": 0.594662,
++          "auc_rbf": 0.53009,
++          "fpr_q95": 0.22,
++          "mmd2": 0.06214531219499908,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_lag": {
++          "auc_knn": 0.491862,
++          "auc_rbf": 0.39131,
++          "fpr_q95": 0.026,
++          "mmd2": 0.024531553989692645,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_direccional": {
++          "auc_menor_es_anomalo": 0.596942,
++          "media_eval": 0.46554483385409345,
++          "media_destruido": 0.42245697263138876
++        },
++        "delta_auc_ech_vs_c64": {
++          "delta_auc": -0.011664000000000008,
++          "ic95": [
++            -0.047185799999999986,
++            0.02588820000000002
++          ]
++        },
++        "delta_auc_rbf_ech_vs_c64": {
++          "delta_auc": -0.007475999999999927,
++          "ic95": [
++            -0.020960399999999973,
++            0.005735799999999957
++          ]
++        }
++      },
++      "D7": {
++        "ECH": {
++          "auc_knn": 0.99844,
++          "auc_rbf": 0.946804,
++          "fpr_q95": 1.0,
++          "mmd2": 0.7214255506390364,
++          "mmd2_p": 0.004975124378109453
++        },
++        "C64_C0": {
++          "auc_knn": 0.99758,
++          "auc_rbf": 0.993364,
++          "fpr_q95": 1.0,
++          "mmd2": 1.1304083363971738,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_lag": {
++          "auc_knn": 0.9757,
++          "auc_rbf": 0.913392,
++          "fpr_q95": 0.816,
++          "mmd2": 0.39792509115735886,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_direccional": {
++          "auc_menor_es_anomalo": 0.142676,
++          "media_eval": 0.46554483385409345,
++          "media_destruido": 0.6633662152086941
++        },
++        "delta_auc_ech_vs_c64": {
++          "delta_auc": 0.0008599999999999719,
++          "ic95": [
++            -0.000924100000000036,
++            0.002924200000000038
++          ]
++        },
++        "delta_auc_rbf_ech_vs_c64": {
++          "delta_auc": -0.046560000000000046,
++          "ic95": [
++            -0.05822580000000005,
++            -0.03624680000000006
++          ]
++        }
++      }
++    },
++    "transformaciones": {
++      "T1": {
++        "ECH": {
++          "auc_knn": 0.5,
++          "fpr_q95": 0.046,
++          "mmd2": -0.0018288763273328623,
++          "mmd2_p": 1.0
++        },
++        "C64_C0": {
++          "auc_knn": 0.5,
++          "fpr_q95": 0.082,
++          "mmd2": -0.0017820268569594955,
++          "mmd2_p": 1.0
++        },
++        "SSM_lag": {
++          "auc_knn": 0.5,
++          "fpr_q95": 0.042,
++          "mmd2": -0.0014302783378270512,
++          "mmd2_p": 1.0
++        }
++      },
++      "T2": {
++        "ECH": {
++          "auc_knn": 0.499958,
++          "fpr_q95": 0.044,
++          "mmd2": -0.0018284765656428892,
++          "mmd2_p": 1.0
++        },
++        "C64_C0": {
++          "auc_knn": 0.500214,
++          "fpr_q95": 0.084,
++          "mmd2": -0.001781740359915629,
++          "mmd2_p": 1.0
++        },
++        "SSM_lag": {
++          "auc_knn": 0.500022,
++          "fpr_q95": 0.042,
++          "mmd2": -0.0014302783378270512,
++          "mmd2_p": 1.0
++        }
++      },
++      "T3": {
++        "ECH": {
++          "auc_knn": 0.499644,
++          "fpr_q95": 0.046,
++          "mmd2": -0.0018282707878112259,
++          "mmd2_p": 1.0
++        },
++        "C64_C0": {
++          "auc_knn": 0.49852,
++          "fpr_q95": 0.078,
++          "mmd2": -0.0017815532708544968,
++          "mmd2_p": 1.0
++        },
++        "SSM_lag": {
++          "auc_knn": 0.500026,
++          "fpr_q95": 0.042,
++          "mmd2": -0.001430343327784911,
++          "mmd2_p": 1.0
++        }
++      },
++      "T4": {
++        "ECH": {
++          "auc_knn": 0.49664,
++          "fpr_q95": 0.056,
++          "mmd2": 0.0006721020948512457,
++          "mmd2_p": 0.21393034825870647
++        },
++        "C64_C0": {
++          "auc_knn": 0.48278,
++          "fpr_q95": 0.098,
++          "mmd2": -0.0011121137978609141,
++          "mmd2_p": 0.8756218905472637
++        },
++        "SSM_lag": {
++          "auc_knn": 0.522236,
++          "fpr_q95": 0.044,
++          "mmd2": 0.06907121967591445,
++          "mmd2_p": 0.004975124378109453
++        }
++      },
++      "T5": {
++        "ECH": {
++          "auc_knn": 0.578206,
++          "fpr_q95": 0.098,
++          "mmd2": 0.006085039040733209,
++          "mmd2_p": 0.014925373134328358
++        },
++        "C64_C0": {
++          "auc_knn": 0.638036,
++          "fpr_q95": 0.246,
++          "mmd2": 0.010045125275093492,
++          "mmd2_p": 0.004975124378109453
++        },
++        "SSM_lag": {
++          "auc_knn": 0.46924,
++          "fpr_q95": 0.04,
++          "mmd2": 0.0003587075164592779,
++          "mmd2_p": 0.2537313432835821
++        }
++      },
++      "T6": {
++        "ECH": {
++          "auc_knn": 0.5,
++          "fpr_q95": 0.046,
++          "mmd2": -0.0018288763273328623,
++          "mmd2_p": 1.0
++        },
++        "C64_C0": {
++          "auc_knn": 0.5,
++          "fpr_q95": 0.082,
++          "mmd2": -0.0017820268569594955,
++          "mmd2_p": 1.0
++        },
++        "SSM_lag": {
++          "auc_knn": 0.5,
++          "fpr_q95": 0.042,
++          "mmd2": -0.0014302783378270512,
++          "mmd2_p": 1.0
++        }
++      }
++    },
++    "veredictos": {
++      "KE1": false,
++      "KE2": true,
++      "KE3": false,
++      "KE4": true
++    }
++  },
++  "E2_0": {
++    "n_train_indexadas": 14102,
++    "n_test_humano": 478,
++    "n_muestras_midi": 36,
++    "duracion_s": 18.18,
++    "control_positivo": {
++      "n": 16,
++      "lambdas_inv": [
++        123,
++        34,
++        41,
++        89,
++        90,
++        52,
++        97,
++        46,
++        53,
++        54,
++        26,
++        48,
++        112,
++        61,
++        51,
++        107
++      ],
++      "tasa_inv_ge_12": 1.0,
++      "tasa_crudo_ge_8": 0.1875
++    },
++    "deduplicacion": {
++      "invariante": {
++        "modo": "invariante",
++        "h": 8,
++        "umbral_jaccard": 0.5,
++        "n_piezas": 14102,
++        "n_clusters_total": 13436,
++        "n_clusters_multi": 597,
++        "n_en_clusters_multi": 1263,
++        "n_pares_duplicados": 757,
++        "n_clusters_top5": [
++          [
++            "essenFolksong/ballad40.abc#99",
++            "essenFolksong/test1.abc#13",
++            "essenFolksong/test1.abc#14",
++            "essenFolksong/test1.abc#15",
++            "essenFolksong/test1.abc#16",
++            "essenFolksong/test1.abc#17",
++            "essenFolksong/test1.abc#18",
++            "essenFolksong/zuccal0.abc#5"
++          ],
++          [
++            "essenFolksong/test0.abc#0",
++            "essenFolksong/test1.abc#0",
++            "essenFolksong/test1.abc#1",
++            "essenFolksong/test1.abc#2",
++            "essenFolksong/test1.abc#3",
++            "essenFolksong/testd.abc#0",
++            "essenFolksong/teste.abc#0"
++          ],
++          [
++            "essenFolksong/ballad20.abc#75",
++            "essenFolksong/ballad30.abc#139",
++            "essenFolksong/dva0.abc#8",
++            "essenFolksong/lot.abc#25"
++          ],
++          [
++            "essenFolksong/han1.abc#515",
++            "essenFolksong/test1.abc#8",
++            "essenFolksong/testd.abc#5",
++            "essenFolksong/teste.abc#5"
++          ],
++          [
++            "essenFolksong/test0.abc#1",
++            "essenFolksong/test1.abc#9",
++            "essenFolksong/testd.abc#6",
++            "essenFolksong/teste.abc#6"
++          ]
++        ]
++      },
++      "crudo": {
++        "modo": "crudo",
++        "h": 8,
++        "umbral_jaccard": 0.5,
++        "n_piezas": 14102,
++        "n_clusters_total": 13635,
++        "n_clusters_multi": 427,
++        "n_en_clusters_multi": 894,
++        "n_pares_duplicados": 526,
++        "n_clusters_top5": [
++          [
++            "essenFolksong/test0.abc#0",
++            "essenFolksong/test1.abc#0",
++            "essenFolksong/test1.abc#1",
++            "essenFolksong/test1.abc#2",
++            "essenFolksong/test1.abc#3",
++            "essenFolksong/testd.abc#0",
++            "essenFolksong/teste.abc#0"
++          ],
++          [
++            "essenFolksong/test1.abc#13",
++            "essenFolksong/test1.abc#14",
++            "essenFolksong/test1.abc#15",
++            "essenFolksong/test1.abc#16",
++            "essenFolksong/test1.abc#17",
++            "essenFolksong/test1.abc#18"
++          ],
++          [
++            "essenFolksong/ballad20.abc#75",
++            "essenFolksong/ballad30.abc#139",
++            "essenFolksong/dva0.abc#8",
++            "essenFolksong/lot.abc#25"
++          ],
++          [
++            "essenFolksong/han1.abc#515",
++            "essenFolksong/test1.abc#8",
++            "essenFolksong/testd.abc#5",
++            "essenFolksong/teste.abc#5"
++          ],
++          [
++            "essenFolksong/test0.abc#1",
++            "essenFolksong/test1.abc#9",
++            "essenFolksong/testd.abc#6",
++            "essenFolksong/teste.abc#6"
++          ]
++        ]
++      },
++      "clusters_solo_invariantes": 205
++    },
++    "auditoria": {
++      "n_muestras": 36,
++      "n_humano_nulo": 478,
++      "h_star": 16,
++      "umbrales": [
++        6,
++        8,
++        10,
++        12,
++        16
++      ],
++      "tasa_gen": {
++        "6": 0.4166666666666667,
++        "8": 0.08333333333333333,
++        "10": 0.0,
++        "12": 0.0,
++        "16": 0.0
++      },
++      "tasa_humano": {
++        "6": 0.9518828451882845,
++        "8": 0.5857740585774058,
++        "10": 0.42677824267782427,
++        "12": 0.32426778242677823,
++        "16": 0.24686192468619247
++      },
++      "err": {
++        "6": 0.4377289377289378,
++        "8": 0.14226190476190476,
++        "10": 0.0,
++        "12": 0.0,
++        "16": 0.0
++      },
++      "lambdas_gen": [
++        6,
++        4,
++        8,
++        0,
++        7,
++        5,
++        6,
++        0,
++        8,
++        4,
++        4,
++        4,
++        6,
++        0,
++        6,
++        0,
++        5,
++        4,
++        7,
++        4,
++        6,
++        0,
++        6,
++        5,
++        8,
++        0,
++        7,
++        6,
++        7,
++        5,
++        5,
++        5,
++        6,
++        0,
++        5,
++        4
++      ],
++      "alertas": [],
++      "detalle_muestras": [
++        {
++          "id": "muestras/final_publicado/muestra_00.mid",
++          "longitud_max": 6,
++          "id_match": "essenFolksong/zuccal0.abc#497",
++          "origen_match": "essenFolksong/zuccal0.abc",
++          "df_origen_match": 7,
++          "pos_consulta": 0,
++          "pos_origen": 59,
++          "n_tokens": 32
++        },
++        {
++          "id": "muestras/final_publicado/muestra_00_romantico.mid",
++          "longitud_max": 4,
++          "id_match": "airdsAirs/book3.abc#12",
++          "origen_match": "airdsAirs/book3.abc",
++          "df_origen_match": 15,
++          "pos_consulta": 2,
++          "pos_origen": 5,
++          "n_tokens": 32
++        },
++        {
++          "id": "muestras/final_publicado/muestra_01.mid",
++          "longitud_max": 8,
++          "id_match": "palestrina/Sanctus_30_b.krn#0",
++          "origen_match": "palestrina/Sanctus_30_b.krn",
++          "df_origen_match": 3,
++          "pos_consulta": 0,
++          "pos_origen": 86,
++          "n_tokens": 83
++        },
++        {
++          "id": "muestras/final_publicado/muestra_01_romantico.mid",
++          "longitud_max": 0,
++          "id_match": null,
++          "origen_match": null,
++          "df_origen_match": 0,
++          "pos_consulta": null,
++          "pos_origen": null,
++          "n_tokens": 115
++        },
++        {
++          "id": "muestras/final_publicado/muestra_02.mid",
++          "longitud_max": 7,
++          "id_match": "oneills1850/0951-0981.abc#15",
++          "origen_match": "oneills1850/0951-0981.abc",
++          "df_origen_match": 47,
++          "pos_consulta": 35,
++          "pos_origen": 10,
++          "n_tokens": 68
++        },
++        {
++          "id": "muestras/final_publicado/muestra_02_romantico.mid",
++          "longitud_max": 5,
++          "id_match": "essenFolksong/han1.abc#532",
++          "origen_match": "essenFolksong/han1.abc",
++          "df_origen_match": 2,
++          "pos_consulta": 18,
++          "pos_origen": 92,
++          "n_tokens": 68
++        },
++        {
++          "id": "muestras/final_publicado/muestra_03.mid",
++          "longitud_max": 6,
++          "id_match": "bach/bwv79.3.mxl#0",
++          "origen_match": "bach/bwv79.3.mxl",
++          "df_origen_match": 58,
++          "pos_consulta": 24,
++          "pos_origen": 308,
++          "n_tokens": 72
++        },
++        {
++          "id": "muestras/final_publicado/muestra_03_romantico.mid",
++          "longitud_max": 0,
++          "id_match": null,
++          "origen_match": null,
++          "df_origen_match": 0,
++          "pos_consulta": null,
++          "pos_origen": null,
++          "n_tokens": 102
++        },
++        {
++          "id": "muestras/final_publicado/muestra_04.mid",
++          "longitud_max": 8,
++          "id_match": "oneills1850/1176-1275.abc#7",
++          "origen_match": "oneills1850/1176-1275.abc",
++          "df_origen_match": 161,
++          "pos_consulta": 22,
++          "pos_origen": 113,
++          "n_tokens": 127
++        },
++        {
++          "id": "muestras/final_publicado/muestra_04_romantico.mid",
++          "longitud_max": 4,
++          "id_match": "oneills1850/1556-1624.abc#58",
++          "origen_match": "oneills1850/1556-1624.abc",
++          "df_origen_match": 3,
++          "pos_consulta": 100,
++          "pos_origen": 74,
++          "n_tokens": 127
++        },
++        {
++          "id": "muestras/final_publicado/muestra_05.mid",
++          "longitud_max": 4,
++          "id_match": "oneills1850/0900-0950.abc#9",
++          "origen_match": "oneills1850/0900-0950.abc",
++          "df_origen_match": 1,
++          "pos_consulta": 1,
++          "pos_origen": 28,
++          "n_tokens": 29
++        },
++        {
++          "id": "muestras/final_publicado/muestra_05_romantico.mid",
++          "longitud_max": 4,
++          "id_match": "essenFolksong/boehme10.abc#85",
++          "origen_match": "essenFolksong/boehme10.abc",
++          "df_origen_match": 1,
++          "pos_consulta": 2,
++          "pos_origen": 31,
++          "n_tokens": 29
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_00.mid",
++          "longitud_max": 6,
++          "id_match": "palestrina/Credo_21.krn#0",
++          "origen_match": "palestrina/Credo_21.krn",
++          "df_origen_match": 2,
++          "pos_consulta": 1,
++          "pos_origen": 121,
++          "n_tokens": 77
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_00_romantico.mid",
++          "longitud_max": 0,
++          "id_match": null,
++          "origen_match": null,
++          "df_origen_match": 0,
++          "pos_consulta": null,
++          "pos_origen": null,
++          "n_tokens": 102
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_01.mid",
++          "longitud_max": 6,
++          "id_match": "palestrina/Gloria_68_c.krn#0",
++          "origen_match": "palestrina/Gloria_68_c.krn",
++          "df_origen_match": 314,
++          "pos_consulta": 22,
++          "pos_origen": 11,
++          "n_tokens": 87
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_01_romantico.mid",
++          "longitud_max": 0,
++          "id_match": null,
++          "origen_match": null,
++          "df_origen_match": 0,
++          "pos_consulta": null,
++          "pos_origen": null,
++          "n_tokens": 101
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_02.mid",
++          "longitud_max": 5,
++          "id_match": "beethoven/movement4.mxl#0",
++          "origen_match": "beethoven/movement4.mxl",
++          "df_origen_match": 46,
++          "pos_consulta": 0,
++          "pos_origen": 403,
++          "n_tokens": 59
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_02_romantico.mid",
++          "longitud_max": 4,
++          "id_match": "airdsAirs/book5.abc#68",
++          "origen_match": "airdsAirs/book5.abc",
++          "df_origen_match": 46,
++          "pos_consulta": 0,
++          "pos_origen": 42,
++          "n_tokens": 59
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_03.mid",
++          "longitud_max": 7,
++          "id_match": "palestrina/Agnus_I_76.krn#0",
++          "origen_match": "palestrina/Agnus_I_76.krn",
++          "df_origen_match": 27,
++          "pos_consulta": 37,
++          "pos_origen": 56,
++          "n_tokens": 68
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_03_romantico.mid",
++          "longitud_max": 4,
++          "id_match": "palestrina/Agnus_II_32.krn#0",
++          "origen_match": "palestrina/Agnus_II_32.krn",
++          "df_origen_match": 2,
++          "pos_consulta": 63,
++          "pos_origen": 119,
++          "n_tokens": 87
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_04.mid",
++          "longitud_max": 6,
++          "id_match": "oneills1850/0626-0700.abc#11",
++          "origen_match": "oneills1850/0626-0700.abc",
++          "df_origen_match": 12,
++          "pos_consulta": 12,
++          "pos_origen": 6,
++          "n_tokens": 78
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_04_romantico.mid",
++          "longitud_max": 0,
++          "id_match": null,
++          "origen_match": null,
++          "df_origen_match": 0,
++          "pos_consulta": null,
++          "pos_origen": null,
++          "n_tokens": 78
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_05.mid",
++          "longitud_max": 6,
++          "id_match": "essenFolksong/ballad50.abc#86",
++          "origen_match": "essenFolksong/ballad50.abc",
++          "df_origen_match": 13,
++          "pos_consulta": 3,
++          "pos_origen": 42,
++          "n_tokens": 31
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_05_romantico.mid",
++          "longitud_max": 5,
++          "id_match": "essenFolksong/ballad50.abc#86",
++          "origen_match": "essenFolksong/ballad50.abc",
++          "df_origen_match": 13,
++          "pos_consulta": 3,
++          "pos_origen": 42,
++          "n_tokens": 31
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_06.mid",
++          "longitud_max": 8,
++          "id_match": "oneills1850/0626-0700.abc#13",
++          "origen_match": "oneills1850/0626-0700.abc",
++          "df_origen_match": 168,
++          "pos_consulta": 12,
++          "pos_origen": 93,
++          "n_tokens": 93
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_06_romantico.mid",
++          "longitud_max": 0,
++          "id_match": null,
++          "origen_match": null,
++          "df_origen_match": 0,
++          "pos_consulta": null,
++          "pos_origen": null,
++          "n_tokens": 120
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_07.mid",
++          "longitud_max": 7,
++          "id_match": "essenFolksong/erk30.abc#518",
++          "origen_match": "essenFolksong/erk30.abc",
++          "df_origen_match": 3,
++          "pos_consulta": 0,
++          "pos_origen": 18,
++          "n_tokens": 49
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_07_romantico.mid",
++          "longitud_max": 6,
++          "id_match": "essenFolksong/erk10.abc#316",
++          "origen_match": "essenFolksong/erk10.abc",
++          "df_origen_match": 42,
++          "pos_consulta": 2,
++          "pos_origen": 8,
++          "n_tokens": 49
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_08.mid",
++          "longitud_max": 7,
++          "id_match": "essenFolksong/erk30.abc#516",
++          "origen_match": "essenFolksong/erk30.abc",
++          "df_origen_match": 30,
++          "pos_consulta": 60,
++          "pos_origen": 0,
++          "n_tokens": 81
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_08_romantico.mid",
++          "longitud_max": 5,
++          "id_match": "oneills1850/0732-0758_bs.abc#14",
++          "origen_match": "oneills1850/0732-0758_bs.abc",
++          "df_origen_match": 20,
++          "pos_consulta": 58,
++          "pos_origen": 55,
++          "n_tokens": 81
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_09.mid",
++          "longitud_max": 5,
++          "id_match": "essenFolksong/fink0.abc#167",
++          "origen_match": "essenFolksong/fink0.abc",
++          "df_origen_match": 46,
++          "pos_consulta": 0,
++          "pos_origen": 10,
++          "n_tokens": 73
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_09_romantico.mid",
++          "longitud_max": 5,
++          "id_match": "airdsAirs/book5.abc#104",
++          "origen_match": "airdsAirs/book5.abc",
++          "df_origen_match": 36,
++          "pos_consulta": 65,
++          "pos_origen": 32,
++          "n_tokens": 94
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_10.mid",
++          "longitud_max": 6,
++          "id_match": "essenFolksong/ballad20.abc#101",
++          "origen_match": "essenFolksong/ballad20.abc",
++          "df_origen_match": 27,
++          "pos_consulta": 13,
++          "pos_origen": 12,
++          "n_tokens": 19
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_10_romantico.mid",
++          "longitud_max": 0,
++          "id_match": null,
++          "origen_match": null,
++          "df_origen_match": 0,
++          "pos_consulta": null,
++          "pos_origen": null,
++          "n_tokens": 19
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_11.mid",
++          "longitud_max": 5,
++          "id_match": "essenFolksong/han2.abc#6",
++          "origen_match": "essenFolksong/han2.abc",
++          "df_origen_match": 2,
++          "pos_consulta": 12,
++          "pos_origen": 6,
++          "n_tokens": 56
++        },
++        {
++          "id": "fuga_s_rel_3h/romantico12/muestra_11_romantico.mid",
++          "longitud_max": 4,
++          "id_match": "airdsAirs/book1.abc#10",
++          "origen_match": "airdsAirs/book1.abc",
++          "df_origen_match": 5,
++          "pos_consulta": 0,
++          "pos_origen": 33,
++          "n_tokens": 56
++        }
++      ],
++      "resumen_humano": {
++        "n": 478,
++        "media": 16.786610878661087,
++        "p50": 8.0,
++        "p95": 58.0,
++        "p99": 128.61000000000013,
++        "max": 179
++      }
++    },
++    "veredictos": {
++      "KG1": false,
++      "KG2": true
++    }
++  }
++}
+diff --git a/fuga/ech.py b/fuga/ech.py
+new file mode 100644
+--- /dev/null
++++ b/fuga/ech.py
+@@ -0,0 +1,775 @@
++"""ECH — Espectro de Compresión por Horizonte y escalera metamórfica (RFC-FUGA-3).
++
++Implementa vistas musicales invariantes en tiempo continuo (A skyline melódico, B textura acórdica y H armonía
++normalizada a tónica Krumhansl-Kessler), compresión LZ77 exacta acotada por horizonte L ∈ {1,2,4,8,16,32,64,∞},
++baselines justos (C64/C0 global invariante y SSM-lag), estadísticos distribucionales (MMD² RBF multiescala y
++anomalía k-NN estandarizada) y la batería completa de destructores D1..D7 y transformaciones invariantes T1..T6.
++"""
++from __future__ import annotations
++
++import math
++import random
++from collections.abc import Sequence
++from dataclasses import dataclass
++
++import numpy as np
++
++from .tokenizer import compases_de
++
++HORIZONTES_DEFECTO: tuple[int | None, ...] = (1, 2, 4, 8, 16, 32, 64, None)
++LAGS_SSM_DEFECTO: tuple[int, ...] = (1, 2, 4, 8, 16)
++TOL_ACORDE_S = 0.022
++
++# Perfiles Krumhansl-Kessler (1990) mayor y menor
++_KK_MAYOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], dtype=np.float64)
++_KK_MENOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17], dtype=np.float64)
++_KK_MAYOR_Z = (_KK_MAYOR - _KK_MAYOR.mean()) / (_KK_MAYOR.std() + 1e-12)
++_KK_MENOR_Z = (_KK_MENOR - _KK_MENOR.mean()) / (_KK_MENOR.std() + 1e-12)
++
++EventoS = tuple[float, float, int, int]  # (t_on_s, dur_s, pitch, parte)
++
++
++def _tempo_bpm(pieza: dict) -> float:
++    t = pieza.get("tempo", 120.0)
++    if isinstance(t, (list, tuple)) and t:
++        for elem in t:
++            if isinstance(elem, (list, tuple)) and len(elem) >= 2 and float(elem[1]) > 0:
++                return float(elem[1])
++            if isinstance(elem, (int, float)) and float(elem) > 0:
++                return float(elem)
++        return 120.0
++    val = float(t) if t else 120.0
++    return val if val > 1.0 else 120.0
++
++
++def _compases_limpios(pieza: dict) -> tuple[list[int], list[int]]:
++    """Inicios y largos de compás sin dividir arbitrariamente por MAX_POS."""
++    ini = sorted(set(int(c) for c in pieza["compases"]))
++    fin = max(int(o) + max(1, int(d)) for o, d, _, _ in pieza["notas"])
++    tpq = float(pieza.get("tpq", 12) or 12)
++    paso = (ini[-1] - ini[-2]) if len(ini) > 1 else max(1, int(round(4.0 * tpq)))
++    paso = max(1, paso)
++    if ini[0] > 0:
++        ini.insert(0, 0)
++    while ini[-1] + paso <= fin:
++        ini.append(ini[-1] + paso)
++    largos = [b - a for a, b in zip(ini, ini[1:], strict=False)] + [paso]
++    return ini, largos
++
++
++def a_segundos(pieza: dict, max_compases: int | None = 64) -> tuple[list[EventoS], list[float]]:
++    """Convierte una pieza (ticks o segundos continuos) a eventos `(t_on_s, dur_s, pitch, parte)` e inicios de compás.
++
++    Recorta silencios iniciales previos al primer compás ocupado y limita opcionalmente a `max_compases` compases.
++    """
++    if "eventos_s" in pieza:
++        eventos = sorted(
++            ((float(t), max(1e-4, float(d)), int(p), int(v)) for t, d, p, v in pieza["eventos_s"]),
++            key=lambda x: (x[0], -x[2], x[3]),
++        )
++        comp_raw = [float(c) for c in pieza.get("compases_s", [])]
++    else:
++        notas = pieza.get("notas", [])
++        if not notas:
++            return [], []
++        tpq = float(pieza.get("tpq", 12) or 12)
++        bpm = _tempo_bpm(pieza)
++        seg_por_tick = 60.0 / (bpm * tpq)
++        if pieza.get("compases"):
++            inis, largos = _compases_limpios(pieza)
++            comp_ticks = inis + [inis[-1] + largos[-1]]
++        else:
++            fin_t = max(int(o) + max(1, int(d)) for o, d, *_ in notas)
++            paso = max(1, int(round(4 * tpq)))
++            comp_ticks = list(range(0, fin_t + paso, paso))
++        comp_raw = [float(c) * seg_por_tick for c in comp_ticks]
++        eventos = sorted(
++            (
++                (float(o) * seg_por_tick, max(1e-4, float(d) * seg_por_tick), int(p), int(v))
++                for o, d, p, v in notas
++            ),
++            key=lambda x: (x[0], -x[2], x[3]),
++        )
++
++    if not eventos:
++        return [], []
++
++    # Descarta compases iniciales completamente vacíos antes de la primera nota (invariancia T3 y T5)
++    t_primera = eventos[0][0]
++    if len(comp_raw) >= 2:
++        idx_ini = 0
++        while idx_ini + 1 < len(comp_raw) and comp_raw[idx_ini + 1] <= t_primera + TOL_ACORDE_S:
++            idx_ini += 1
++        comp_raw = comp_raw[idx_ini:]
++    else:
++        paso_s = max(0.5, (eventos[-1][0] - t_primera) / 16.0) if eventos[-1][0] > t_primera else 2.0
++        n_b = max(1, int(math.ceil((eventos[-1][0] + eventos[-1][1] - t_primera) / paso_s)))
++        comp_raw = [t_primera + i * paso_s for i in range(n_b + 1)]
++
++    if max_compases is not None and len(comp_raw) - 1 > max_compases:
++        corte = comp_raw[max_compases]
++        comp_raw = comp_raw[: max_compases + 1]
++        eventos = [ev for ev in eventos if ev[0] < corte - 1e-6]
++
++    if not eventos:
++        return [], []
++    return eventos, comp_raw
++
++
++def estimar_tonica_kk(eventos_s: Sequence[EventoS]) -> tuple[int, str]:
++    """Estima `(tonica 0..11, modo)` con perfiles Krumhansl-Kessler ponderados por duración."""
++    hist = np.zeros(12, dtype=np.float64)
++    for _, dur, pitch, _ in eventos_s:
++        hist[pitch % 12] += dur
++    s = hist.sum()
++    if s <= 0:
++        return 0, "mayor"
++    best_corr = -2.0
++    best = (0, "mayor")
++    for tonica in range(12):
++        rot = np.roll(hist, -tonica)
++        std_r = rot.std()
++        if std_r < 1e-12:
++            continue
++        rot_z = (rot - rot.mean()) / std_r
++        c_maj = float(np.dot(rot_z, _KK_MAYOR_Z) / 12.0)
++        if c_maj > best_corr + 1e-12:
++            best_corr = c_maj
++            best = (tonica, "mayor")
++        c_min = float(np.dot(rot_z, _KK_MENOR_Z) / 12.0)
++        if c_min > best_corr + 1e-12:
++            best_corr = c_min
++            best = (tonica, "menor")
++    return best
++
++
++def agrupar_ataques(eventos_s: Sequence[EventoS], tol_s: float = TOL_ACORDE_S) -> list[tuple[float, list[EventoS]]]:
++    """Agrupa notas simultáneas (incluyendo microtiempo dentro de `tol_s`) devolviendo `(t_medio, notas)`."""
++    if not eventos_s:
++        return []
++    grupos: list[tuple[float, list[EventoS]]] = []
++    t_ancla = eventos_s[0][0]
++    actual: list[EventoS] = [eventos_s[0]]
++    for ev in eventos_s[1:]:
++        if ev[0] - t_ancla <= tol_s:
++            actual.append(ev)
++        else:
++            t_med = sum(x[0] for x in actual) / len(actual)
++            grupos.append((t_med, actual))
++            t_ancla = ev[0]
++            actual = [ev]
++    if actual:
++        t_med = sum(x[0] for x in actual) / len(actual)
++        grupos.append((t_med, actual))
++    return grupos
++
++
++def _bin_log_ratio(num: float, den: float) -> int:
++    # Cuantización en pasos de 3/12 (1/4 de octava) para estabilidad bajo microtiempo T5 (±10 ms)
++    ratio = max(1e-3, num) / max(1e-3, den)
++    return 3 * max(-12, min(12, int(round(4.0 * math.log2(ratio)))))
++
++
++def extraer_vistas(
++    pieza: dict,
++    max_compases: int | None = 64,
++    tol_s: float = TOL_ACORDE_S,
++) -> tuple[list[int], list[int], list[int]]:
++    """Extrae las tres vistas invariantes discretizadas `(vista_A, vista_B, vista_H)`."""
++    eventos, comp_s = a_segundos(pieza, max_compases=max_compases)
++    if not eventos:
++        return [0], [0], [0]
++
++    grupos = agrupar_ataques(eventos, tol_s=tol_s)
++    tonica, _ = estimar_tonica_kk(eventos)
++
++    # Vista A (skyline melódico) y Vista B (textura acórdica sobre el bajo)
++    vista_a: list[int] = [0]
++    vista_b: list[int] = [0]
++    b_vocab: dict[tuple[int, int, tuple[int, ...], int], int] = {}
++
++    s_prev = max(ev[2] for ev in grupos[0][1])
++    b_prev = min(ev[2] for ev in grupos[0][1])
++    dur_prev = max(1e-3, max(ev[1] for ev in grupos[0][1]))
++    iois = [max(0.025, grupos[i][0] - grupos[i - 1][0]) for i in range(1, len(grupos))]
++
++    for idx in range(1, len(grupos)):
++        _, notas_g = grupos[idx]
++        s_cur = max(ev[2] for ev in notas_g)
++        b_cur = min(ev[2] for ev in notas_g)
++        dur_cur = max(1e-3, sum(ev[1] for ev in notas_g) / len(notas_g))
++
++        dp = max(-36, min(36, s_cur - s_prev))
++        r_ioi = 0 if idx == 1 else _bin_log_ratio(iois[idx - 1], iois[idx - 2])
++        vista_a.append((dp + 36) * 73 + (r_ioi + 36) + 1)
++
++        db = max(-24, min(24, b_cur - b_prev))
++        pcs_bajo = tuple(sorted({(ev[2] - b_cur) % 12 for ev in notas_g}))
++        card = min(4, len({ev[2] for ev in notas_g}))
++        r_dur = _bin_log_ratio(dur_cur, dur_prev)
++        clave_b = (db, card, pcs_bajo, r_dur)
++        tok_b = b_vocab.setdefault(clave_b, len(b_vocab) + 1)
++        vista_b.append(tok_b)
++
++        s_prev, b_prev, dur_prev = s_cur, b_cur, dur_cur
++
++    # Vista H (armonía por sub-compás, 4 subdivisiones por compás con solapamiento continuo, normalizada a tónica)
++    vista_h: list[int] = []
++    h_vocab: dict[tuple[int, ...], int] = {}
++    n_comp = max(1, len(comp_s) - 1)
++    n_slots = n_comp * 4
++    slots = [np.zeros(12, dtype=np.float64) for _ in range(n_slots)]
++    s_bounds = []
++    for c in range(n_comp):
++        d = (comp_s[c + 1] - comp_s[c]) / 4.0
++        for s in range(4):
++            s_bounds.append((comp_s[c] + s * d, comp_s[c] + (s + 1) * d))
++    sb0 = np.array([x[0] for x in s_bounds], dtype=np.float64)
++    sb1 = np.array([x[1] for x in s_bounds], dtype=np.float64)
++
++    for t_on, dur, pitch, _ in eventos:
++        t_end = t_on + dur
++        i0 = max(0, int(np.searchsorted(sb1, t_on, side="right")))
++        i1 = min(n_slots, int(np.searchsorted(sb0, t_end, side="left")))
++        pc = (pitch - tonica) % 12
++        for si in range(i0, i1):
++            ov = min(t_end, float(sb1[si])) - max(t_on, float(sb0[si]))
++            if ov > 0.0:
++                slots[si][pc] += ov
++
++    for hist in slots:
++        tot = float(hist.sum())
++        if tot <= 1e-9:
++            clave_h: tuple[int, ...] = (-1,)
++        else:
++            orden = np.argsort(-hist, kind="stable")
++            activos = [int(pc) for pc in orden[:3] if hist[pc] > 0.15 * tot]
++            clave_h = tuple(sorted(activos)) if activos else (int(orden[0]),)
++        vista_h.append(h_vocab.setdefault(clave_h, len(h_vocab) + 1))
++
++    return vista_a, vista_b, vista_h
++
++
++def _elias_len(x: int) -> int:
++    # Longitud en bits del código Elias-gamma para entero >= 1: 1 + 2*floor(log2(x))
++    return 1 + 2 * (x.bit_length() - 1)
++
++
++def _pares_pareto(seq: Sequence[int], max_ocurrencias: int = 48) -> list[list[tuple[int, int]]]:
++    """Para cada índice `i`, devuelve pares Pareto-óptimos `(dist, max_len)` con `dist = i - j` creciente."""
++    n = len(seq)
++    if n < 2:
++        return [[] for _ in range(n)]
++
++    pos_2: dict[tuple[int, int], list[int]] = {}
++    salida: list[list[tuple[int, int]]] = [[] for _ in range(n)]
++
++    for i in range(n - 1):
++        par = (seq[i], seq[i + 1])
++        prevs = pos_2.get(par)
++        if prevs:
++            mejor_len = 1
++            pareto: list[tuple[int, int]] = []
++            # Iterar de más reciente a más antiguo => `dist` estrictamente creciente
++            for j in reversed(prevs[-max_ocurrencias:]):
++                dist = i - j
++                limite = n - i
++                if limite <= mejor_len:
++                    break
++                # Extender coincidencia exacta desde 2
++                k = 2
++                while k < limite and seq[j + k] == seq[i + k]:
++                    k += 1
++                if k > mejor_len:
++                    pareto.append((dist, k))
++                    mejor_len = k
++            salida[i] = pareto
++            prevs.append(i)
++        else:
++            pos_2[par] = [i]
++
++    return salida
++
++
++def costes_horizontes(
++    seq: Sequence[int],
++    horizontes: Sequence[int | None] = HORIZONTES_DEFECTO,
++) -> list[float]:
++    """Bits/token mínimos mediante DP LZ77 exacto sobre `pareto` restringido a cada horizonte `L`.
++
++    Por construcción (`matches(L1) ⊆ matches(L2)` cuando `L1 < L2`), `C(L)` es monótona no-creciente en `L`.
++    """
++    n = len(seq)
++    if n == 0:
++        return [0.0 for _ in horizontes]
++    c_lit = math.log2(max(2, len(set(seq)))) + 1.0  # +1 bit bandera literal
++    if n == 1:
++        return [c_lit for _ in horizontes]
++
++    pares = _pares_pareto(seq)
++    resultados: list[float] = []
++
++    for h in horizontes:
++        dp = [math.inf] * (n + 1)
++        dp[0] = 0.0
++        for i in range(n):
++            base = dp[i]
++            if base + c_lit < dp[i + 1]:
++                dp[i + 1] = base + c_lit
++            pares_i = pares[i]
++            if not pares_i:
++                continue
++            for dist, max_k in pares_i:
++                if h is not None and dist > h:
++                    break
++                c_dist = 1 + _elias_len(dist)
++                # Evaluar longitudes 2..min(max_k, 16) y puntos potencia-de-2 + max_k para preservar monotonía
++                ks: Sequence[int]
++                if max_k <= 16:
++                    ks = range(2, max_k + 1)
++                else:
++                    pts = list(range(2, 17))
++                    b = 31
++                    while b < max_k:
++                        pts.append(b)
++                        pts.append(b + 1)
++                        b = b * 2 + 1
++                    pts.append(max_k)
++                    ks = pts
++                for k in ks:
++                    cand = base + c_dist + _elias_len(k)
++                    if cand < dp[i + k]:
++                        dp[i + k] = cand
++        resultados.append(dp[n] / n)
++
++    return resultados
++
++
++def espectro_ech(
++    pieza: dict,
++    horizontes: Sequence[int | None] = HORIZONTES_DEFECTO,
++    max_compases: int | None = 64,
++) -> np.ndarray:
++    """Vector ECH de `3 * len(horizontes)` dimensiones (24 por defecto)."""
++    va, vb, vh = extraer_vistas(pieza, max_compases=max_compases)
++    ca = costes_horizontes(va, horizontes)
++    cb = costes_horizontes(vb, horizontes)
++    ch = costes_horizontes(vh, horizontes)
++    return np.array(ca + cb + ch, dtype=np.float64)
++
++
++def compresibilidad_global(pieza: dict, max_compases: int | None = 64) -> np.ndarray:
++    """Baseline justo `C64/C0` (3 dims): compresión invariante a horizonte sin límite sobre `(A, B, H)`."""
++    va, vb, vh = extraer_vistas(pieza, max_compases=max_compases)
++    ca = costes_horizontes(va, (None,))[0]
++    cb = costes_horizontes(vb, (None,))[0]
++    ch = costes_horizontes(vh, (None,))[0]
++    return np.array([ca, cb, ch], dtype=np.float64)
++
++
++def perfil_lags_ssm(
++    pieza: dict,
++    lags: Sequence[int] = LAGS_SSM_DEFECTO,
++    max_compases: int | None = 64,
++) -> np.ndarray:
++    """Baseline `SSM-lag` (7 dims por defecto): similitud coseno armónica por compás para `lags`, media y entropía."""
++    eventos, comp_s = a_segundos(pieza, max_compases=max_compases)
++    n_comp = max(1, len(comp_s) - 1) if comp_s else 1
++    if not eventos:
++        return np.zeros(len(lags) + 2, dtype=np.float64)
++
++    tonica, _ = estimar_tonica_kk(eventos)
++    mat = np.zeros((n_comp, 12), dtype=np.float64)
++    c_idx = 0
++    for t_on, dur, pitch, _ in eventos:
++        while c_idx + 1 < n_comp and t_on >= comp_s[c_idx + 1] - 1e-6:
++            c_idx += 1
++        mat[c_idx, (pitch - tonica) % 12] += dur
++
++    normas = np.linalg.norm(mat, axis=1, keepdims=True)
++    mat_n = np.divide(mat, np.maximum(normas, 1e-12))
++
++    sims = []
++    for lag in lags:
++        if n_comp <= lag:
++            sims.append(0.0)
++        else:
++            sim = float(np.mean(np.sum(mat_n[:-lag] * mat_n[lag:], axis=1)))
++            sims.append(sim)
++
++    arr = np.array(sims, dtype=np.float64)
++    media = float(arr.mean())
++    p = np.maximum(arr, 0.0)
++    s = float(p.sum())
++    if s > 1e-12:
++        q = p / s
++        ent = float(-np.sum(q * np.log2(np.maximum(q, 1e-12))) / math.log2(max(2, len(lags))))
++    else:
++        ent = 0.0
++    return np.concatenate([arr, np.array([media, ent], dtype=np.float64)])
++
++
++@dataclass(frozen=True)
++class AjusteReferencia:
++    """Estadísticos estandarizados de referencia para anomalía k-NN y MMD² multiescala."""
++
++    media: np.ndarray
++    escala: np.ndarray
++    z_ref: np.ndarray
++    gammas: tuple[float, ...]
++    dist_ref_knn: np.ndarray
++
++
++def ajustar_referencia(vectores_ref: np.ndarray, k: int = 5) -> AjusteReferencia:
++    """Ajusta media, desviación estándar, anchos RBF y distancias k-NN sobre `R_ref`."""
++    X = np.asarray(vectores_ref, dtype=np.float64)
++    media = X.mean(axis=0)
++    escala = np.maximum(X.std(axis=0), 1e-6)
++    Z = (X - media) / escala
++
++    diff = Z[:, None, :] - Z[None, :, :]
++    d2 = np.sum(diff * diff, axis=-1)
++    n = Z.shape[0]
++    k_eff = max(1, min(k, n - 1))
++
++    # Distancias sin la diagonal propia (0)
++    d2_sin_diag = d2 + np.eye(n, dtype=np.float64) * 1e18
++    part = np.partition(d2_sin_diag, kth=k_eff - 1, axis=1)[:, :k_eff]
++    dist_knn = np.sqrt(np.maximum(part, 0.0)).mean(axis=1)
++
++    tri = d2[np.triu_indices(n, k=1)]
++    mediana_d2 = float(np.median(tri)) if len(tri) else 1.0
++    mediana_d2 = max(mediana_d2, 1e-6)
++    gammas = tuple(1.0 / (2.0 * mult * mediana_d2) for mult in (0.5, 1.0, 2.0, 4.0))
++    return AjusteReferencia(media=media, escala=escala, z_ref=Z, gammas=gammas, dist_ref_knn=dist_knn)
++
++
++def puntaje_anomalia(vectores: np.ndarray, ajuste: AjusteReferencia, k: int = 5) -> np.ndarray:
++    """Distancia media bilateral a los `k` vecinos más cercanos de `R_ref` en espacio estandarizado."""
++    X = np.atleast_2d(np.asarray(vectores, dtype=np.float64))
++    Z = (X - ajuste.media) / ajuste.escala
++    z2 = np.sum(Z * Z, axis=1, keepdims=True)
++    r2 = np.sum(ajuste.z_ref * ajuste.z_ref, axis=1, keepdims=True).T
++    d2 = np.maximum(0.0, z2 + r2 - 2.0 * (Z @ ajuste.z_ref.T))
++    k_eff = max(1, min(k, ajuste.z_ref.shape[0]))
++    part = np.partition(d2, kth=k_eff - 1, axis=1)[:, :k_eff]
++    return np.sqrt(part).mean(axis=1)
++
++
++def mmd2_rbf(
++    x: np.ndarray,
++    y: np.ndarray,
++    ajuste: AjusteReferencia | None = None,
++    n_perm: int = 0,
++    semilla: int = 0,
++) -> tuple[float, float | None]:
++    """MMD² insesgada con kernel RBF multiescala (y p-valor por permutación opcional)."""
++    X = np.asarray(x, dtype=np.float64)
++    Y = np.asarray(y, dtype=np.float64)
++    if ajuste is not None:
++        ZX = (X - ajuste.media) / ajuste.escala
++        ZY = (Y - ajuste.media) / ajuste.escala
++        gammas = ajuste.gammas
++    else:
++        comb = np.vstack([X, Y])
++        mu = comb.mean(axis=0)
++        sd = np.maximum(comb.std(axis=0), 1e-6)
++        ZX = (X - mu) / sd
++        ZY = (Y - mu) / sd
++        diff = ZX[:, None, :] - ZX[None, :, :]
++        d2 = np.sum(diff * diff, axis=-1)
++        tri = d2[np.triu_indices(len(ZX), k=1)]
++        med = max(float(np.median(tri)) if len(tri) else 1.0, 1e-6)
++        gammas = tuple(1.0 / (2.0 * mult * med) for mult in (0.5, 1.0, 2.0, 4.0))
++
++    Z = np.vstack([ZX, ZY])
++    n, m = len(ZX), len(ZY)
++    zn = np.sum(Z * Z, axis=1, keepdims=True)
++    d2_full = np.maximum(0.0, zn + zn.T - 2.0 * (Z @ Z.T))
++    K = np.zeros_like(d2_full)
++    for g in gammas:
++        K += np.exp(-g * d2_full)
++    K /= len(gammas)
++
++    def _calc(idx_x: np.ndarray, idx_y: np.ndarray) -> float:
++        Kxx = K[np.ix_(idx_x, idx_x)]
++        Kyy = K[np.ix_(idx_y, idx_y)]
++        Kxy = K[np.ix_(idx_x, idx_y)]
++        t_x = (Kxx.sum() - np.trace(Kxx)) / max(1, n * (n - 1))
++        t_y = (Kyy.sum() - np.trace(Kyy)) / max(1, m * (m - 1))
++        return float(t_x + t_y - 2.0 * Kxy.mean())
++
++    ix = np.arange(n)
++    iy = np.arange(n, n + m)
++    obs = _calc(ix, iy)
++    if n_perm <= 0:
++        return obs, None
++
++    rng = np.random.default_rng(semilla)
++    mayores = 0
++    todos = np.arange(n + m)
++    for _ in range(n_perm):
++        perm = rng.permutation(todos)
++        if _calc(perm[:n], perm[n:]) >= obs:
++            mayores += 1
++    p_val = float((mayores + 1) / (n_perm + 1))
++    return obs, p_val
++
++
++def auc_pareado(reales: Sequence[float], perturbados: Sequence[float]) -> float:
++    """ROC-AUC para distinguir `perturbados` (etiqueta 1) frente a `reales` (etiqueta 0)."""
++    r = np.asarray(reales, dtype=np.float64)
++    p = np.asarray(perturbados, dtype=np.float64)
++    if len(r) == 0 or len(p) == 0:
++        return 0.5
++    diff = p[:, None] - r[None, :]
++    gana = float((diff > 0).sum() + 0.5 * (diff == 0).sum())
++    return gana / float(len(r) * len(p))
++
++
++def bootstrap_delta_auc(
++    r_a: Sequence[float],
++    p_a: Sequence[float],
++    r_b: Sequence[float],
++    p_b: Sequence[float],
++    n_boot: int = 1000,
++    semilla: int = 20261208,
++) -> dict[str, float | list[float]]:
++    """IC95 bootstrap pareado sobre piezas de `AUC(A) - AUC(B)`."""
++    ra, pa = np.asarray(r_a, dtype=np.float64), np.asarray(p_a, dtype=np.float64)
++    rb, pb = np.asarray(r_b, dtype=np.float64), np.asarray(p_b, dtype=np.float64)
++    n_r, n_p = len(ra), len(pa)
++    obs = auc_pareado(ra, pa) - auc_pareado(rb, pb)
++    rng = np.random.default_rng(semilla)
++    deltas = np.empty(n_boot, dtype=np.float64)
++    for b in range(n_boot):
++        ir = rng.integers(0, n_r, size=n_r)
++        ip = rng.integers(0, n_p, size=n_p)
++        deltas[b] = auc_pareado(ra[ir], pa[ip]) - auc_pareado(rb[ir], pb[ip])
++    lo, hi = float(np.quantile(deltas, 0.025)), float(np.quantile(deltas, 0.975))
++    return {"delta_auc": float(obs), "ic95": [lo, hi]}
++
++
++# ------------------------------------------------------------------ escalera metamórfica
++
++def _segmentar_por_compas(pieza: dict) -> tuple[list[int], list[int], list[list[tuple[int, int, int, int]]]]:
++    inis, largos = compases_de(pieza)
++    bloques: list[list[tuple[int, int, int, int]]] = [[] for _ in inis]
++    for on, dur, pitch, parte in pieza.get("notas", []):
++        # Búsqueda binaria simple sobre inis
++        lo, hi = 0, len(inis) - 1
++        while lo < hi:
++            mid = (lo + hi + 1) // 2
++            if inis[mid] <= on:
++                lo = mid
++            else:
++                hi = mid - 1
++        bloques[lo].append((int(on) - inis[lo], int(dur), int(pitch), int(parte)))
++    return inis, largos, bloques
++
++
++def _reconstruir_desde_bloques(
++    base: dict,
++    bloques: list[list[tuple[int, int, int, int]]],
++    largos: list[int],
++    sufijo_id: str,
++) -> dict:
++    notas = []
++    compases = []
++    tick = 0
++    for seg, lar in zip(bloques, largos, strict=True):
++        compases.append(tick)
++        for rel_on, dur, pitch, parte in seg:
++            notas.append((tick + rel_on, dur, pitch, parte))
++        tick += lar
++    notas.sort(key=lambda x: (x[0], x[2], x[3]))
++    return {
++        "id": f"{base.get('id', 'pieza')}::{sufijo_id}",
++        "tpq": base.get("tpq", 12),
++        "tempo": _tempo_bpm(base),
++        "compases": compases,
++        "notas": notas,
++    }
++
++
++def destruir(pieza: dict, tipo: str, semilla: int = 0, pareja: dict | None = None) -> dict:
++    """Aplica el destructor metamórfico `tipo` (`D1..D7`) sin mutar `pieza`."""
++    rng = random.Random(semilla)
++    notas = [tuple(n) for n in pieza.get("notas", [])]
++    if not notas:
++        return dict(pieza)
++
++    if tipo == "D1":
++        # Barajado global de posiciones entre notas (rompe melodía, armonía y forma)
++        on_dur = [(o, d) for o, d, _, _ in notas]
++        p_v = [(p, v) for _, _, p, v in notas]
++        rng.shuffle(p_v)
++        nuevas = sorted(((o, d, p, v) for (o, d), (p, v) in zip(on_dur, p_v, strict=True)))
++        return {**pieza, "id": f"{pieza.get('id', 'p')}::D1", "notas": nuevas}
++
++    if tipo == "D2":
++        # Colapso rítmico: ritmo uniforme manteniendo el orden de alturas
++        tpq = int(pieza.get("tpq", 12) or 12)
++        paso = max(2, tpq // 2)
++        nuevas = []
++        t_cur = 0
++        notas_ord = sorted(notas, key=lambda x: (x[0], x[2], x[3]))
++        ant_on = notas_ord[0][0]
++        for on, _dur, pitch, parte in notas_ord:
++            if on > ant_on:
++                t_cur += paso
++                ant_on = on
++            nuevas.append((t_cur, paso, pitch, parte))
++        compases = list(range(0, max(t_cur + paso, tpq * 4), max(tpq * 4, 48)))
++        return {**pieza, "id": f"{pieza.get('id', 'p')}::D2", "compases": compases, "notas": nuevas}
++
++    if tipo == "D3":
++        # Ruido tonal local ±2..5 semitonos por nota (rompe tonalidad e intervalos)
++        deltas = (-5, -4, -3, -2, 2, 3, 4, 5)
++        nuevas = [
++            (o, d, max(21, min(108, p + rng.choice(deltas))), v)
++            for o, d, p, v in notas
++        ]
++        return {**pieza, "id": f"{pieza.get('id', 'p')}::D3", "notas": nuevas}
++
++    inis, largos, bloques = _segmentar_por_compas(pieza)
++    n_c = len(bloques)
++
++    if tipo == "D4":
++        # Permutación de compases completos
++        idxs = list(range(n_c))
++        if n_c > 1:
++            rng.shuffle(idxs)
++            if idxs == list(range(n_c)):
++                idxs.reverse()
++        return _reconstruir_desde_bloques(
++            pieza, [bloques[i] for i in idxs], [largos[i] for i in idxs], "D4"
++        )
++
++    if tipo == "D5":
++        # Permutación de bloques de 4 compases
++        tam = 4
++        grupos = [list(range(i, min(i + tam, n_c))) for i in range(0, n_c, tam)]
++        if len(grupos) > 1:
++            orig = list(grupos)
++            rng.shuffle(grupos)
++            if grupos == orig:
++                grupos.reverse()
++        idxs = [i for g in grupos for i in g]
++        return _reconstruir_desde_bloques(
++            pieza, [bloques[i] for i in idxs], [largos[i] for i in idxs], "D5"
++        )
++
++    if tipo == "D6":
++        # Collage entre piezas distintas: primera mitad de `pieza` + segunda mitad de `pareja`
++        mitad = max(1, n_c // 2)
++        if pareja is not None and pareja.get("notas"):
++            _, largos_b, bloques_b = _segmentar_por_compas(pareja)
++            m_b = max(1, len(bloques_b) // 2)
++            bl_comb = bloques[:mitad] + bloques_b[m_b:]
++            la_comb = largos[:mitad] + largos_b[m_b:]
++        else:
++            tr_seg = [
++                [(on, dur, max(21, min(108, pitch + 6)), parte) for on, dur, pitch, parte in b]
++                for b in reversed(bloques[mitad:])
++            ]
++            bl_comb = bloques[:mitad] + tr_seg
++            la_comb = largos[:mitad] + list(reversed(largos[mitad:]))
++        return _reconstruir_desde_bloques(pieza, bl_comb, la_comb, "D6")
++
++    if tipo == "D7":
++        # Destructor adversarial: repetición periódica degenerada de los primeros 4 compases
++        ventana = min(4, n_c)
++        bl_rep = [bloques[i % ventana] for i in range(n_c)]
++        la_rep = [largos[i % ventana] for i in range(n_c)]
++        return _reconstruir_desde_bloques(pieza, bl_rep, la_rep, "D7")
++
++    raise ValueError(f"Destructor desconocido: {tipo!r}")
++
++
++def transformar_invariante(pieza: dict, tipo: str, semilla: int = 0) -> dict:
++    """Aplica una transformación invariante `T1..T6` sin mutar `pieza`."""
++    rng = random.Random(semilla)
++    notas = [tuple(n) for n in pieza.get("notas", [])]
++    if not notas:
++        return dict(pieza)
++
++    if tipo == "T1":
++        # Transposición cromática uniforme dentro de [0, 127]
++        min_p = min(n[2] for n in notas)
++        max_p = max(n[2] for n in notas)
++        cands = [k for k in range(-7, 8) if k != 0 and 0 <= min_p + k and max_p + k <= 127]
++        k = rng.choice(cands) if cands else (1 if max_p < 127 else -1)
++        return {
++            **pieza,
++            "id": f"{pieza.get('id', 'p')}::T1",
++            "notas": [(o, d, p + k, v) for o, d, p, v in notas],
++        }
++
++    if tipo == "T2":
++        # Escalado uniforme de tempo × alpha
++        alpha = rng.choice((0.70, 0.85, 1.20, 1.35))
++        return {
++            **pieza,
++            "id": f"{pieza.get('id', 'p')}::T2",
++            "tempo": _tempo_bpm(pieza) * alpha,
++        }
++
++    if tipo == "T3":
++        # Recorte o inserción de silencio inicial previo al primer compás ocupado
++        min_on = min(o for o, *_ in notas)
++        inis, largos = compases_de(pieza)
++        if min_on >= (largos[0] if largos else 48):
++            primer_ocupado = max((i for i, ini in enumerate(inis) if ini <= min_on), default=0)
++            desp = inis[primer_ocupado]
++            return {
++                **pieza,
++                "id": f"{pieza.get('id', 'p')}::T3",
++                "compases": [c - desp for c in inis[primer_ocupado:]],
++                "notas": [(o - desp, d, p, v) for o, d, p, v in notas],
++            }
++        # Si no había silencio inicial, inserta 2 compases vacíos al principio
++        paso = largos[0] if largos else 48
++        offset = 2 * paso
++        return {
++            **pieza,
++            "id": f"{pieza.get('id', 'p')}::T3",
++            "compases": [0, paso] + [c + offset for c in inis],
++            "notas": [(o + offset, d, p, v) for o, d, p, v in notas],
++        }
++
++    if tipo == "T4":
++        # Truncamiento de cola manteniendo >= 16 compases
++        inis, largos, bloques = _segmentar_por_compas(pieza)
++        n_c = len(bloques)
++        keep = max(min(16, n_c), int(round(0.75 * n_c)))
++        return _reconstruir_desde_bloques(pieza, bloques[:keep], largos[:keep], "T4")
++
++    if tipo == "T5":
++        # Enmienda X2: microtiming continuo gaussiano acotado en ±10 ms sobre ataques en segundos
++        eventos_s, comp_s = a_segundos(pieza, max_compases=None)
++        if not eventos_s:
++            return dict(pieza)
++        desplazados: list[EventoS] = []
++        for t_on, dur, pitch, parte in eventos_s:
++            eps = max(-0.010, min(0.010, rng.gauss(0.0, 0.004)))
++            desplazados.append((max(0.0, t_on + eps), dur, pitch, parte))
++        return {
++            "id": f"{pieza.get('id', 'p')}::T5",
++            "eventos_s": desplazados,
++            "compases_s": comp_s,
++        }
++
++    if tipo == "T6":
++        # Re-subdivisión de resolución temporal y pulso (tpq * 2, ticks * 2, preservando duración en s)
++        tpq = int(pieza.get("tpq", 12) or 12)
++        inis, _ = _compases_limpios(pieza)
++        return {
++            **pieza,
++            "id": f"{pieza.get('id', 'p')}::T6",
++            "tpq": tpq * 2,
++            "compases": [c * 2 for c in inis],
++            "notas": [(o * 2, d * 2, p, v) for o, d, p, v in notas],
++        }
++
++    raise ValueError(f"Transformación desconocida: {tipo!r}")
+diff --git a/fuga/gim.py b/fuga/gim.py
+new file mode 100644
+--- /dev/null
++++ b/fuga/gim.py
+@@ -0,0 +1,484 @@
++"""GIM — Guardia Invariante de Memorización (RFC-FUGA-3).
++
++Implementa la secuencia skyline invariante φ_A(x) = [(Δp_i, Δτ_i)], el índice invertido con frecuencia
++documental por libro/origen, la búsqueda de coincidencia máxima continua λ(x), calibración de nulo humano
++(n*, ERR), deduplicación invariante frente a huella cruda y el callback de veto en decodificación SMC.
++"""
++from __future__ import annotations
++
++import math
++from collections import Counter, defaultdict
++from collections.abc import Callable, Sequence
++from dataclasses import dataclass, field
++
++from .ech import TOL_ACORDE_S, EventoS, a_segundos, agrupar_ataques
++from .tokenizer import Decodificador, Vocab, transformar
++
++TokenInv = tuple[int, int]  # (delta_pitch, bin_log_ioi)
++
++
++def _codificar_token(tok: TokenInv) -> int:
++    dp, rb = tok
++    return (max(-48, min(48, dp)) + 48) * 73 + (max(-36, min(36, rb)) + 36) + 1
++
++
++def _secuencia_desde_eventos(eventos: Sequence[EventoS], tol_s: float = TOL_ACORDE_S) -> list[TokenInv]:
++    if not eventos:
++        return []
++    grupos = agrupar_ataques(eventos, tol_s=tol_s)
++    if len(grupos) < 2:
++        return []
++    iois = [max(0.025, grupos[i][0] - grupos[i - 1][0]) for i in range(1, len(grupos))]
++    s_prev = max(ev[2] for ev in grupos[0][1])
++    out: list[TokenInv] = []
++    for idx in range(1, len(grupos)):
++        s_cur = max(ev[2] for ev in grupos[idx][1])
++        dp = max(-48, min(48, s_cur - s_prev))
++        if idx == 1:
++            r_bin = 0
++        else:
++            ratio = iois[idx - 1] / iois[idx - 2]
++            r_bin = max(-36, min(36, int(round(12.0 * math.log2(ratio)))))
++        out.append((dp, r_bin))
++        s_prev = s_cur
++    return out
++
++
++def secuencia_invariante(
++    pieza: dict,
++    max_compases: int | None = None,
++    tol_s: float = TOL_ACORDE_S,
++) -> list[TokenInv]:
++    """Calcula la secuencia skyline invariante φ_A(x) = [(Δp_i, Δτ_i)] en tiempo continuo."""
++    eventos, _ = a_segundos(pieza, max_compases=max_compases)
++    return _secuencia_desde_eventos(eventos, tol_s=tol_s)
++
++
++def _origen_de(pieza: dict, idx: int) -> str:
++    pid = str(pieza.get("id", f"pieza_{idx}"))
++    return pid.split("#", 1)[0]
++
++
++@dataclass
++class IndiceGIM:
++    """Índice invertido por k-gramas invariantes con frecuencia documental por origen."""
++
++    seqs: list[tuple[int, ...]]
++    ids: list[str]
++    origenes: list[str]
++    k_gram: int
++    invertido: dict[tuple[int, ...], list[tuple[int, int]]]
++    df_origen: dict[tuple[int, ...], int]
++    n_origenes: int
++    df_max_postings: int = 800
++    _avisados: set[tuple[int, ...]] = field(default_factory=set)
++
++    def contiene_hgrama(self, gram: Sequence[int]) -> bool:
++        """Comprueba en O(postings) si `gram` (longitud >= k_gram) aparece exactamente en el índice."""
++        h = len(gram)
++        if h < self.k_gram:
++            return False
++        ancla = tuple(gram[: self.k_gram])
++        postings = self.invertido.get(ancla)
++        if not postings:
++            return False
++        objetivo = tuple(gram)
++        for p_idx, pos in postings[: self.df_max_postings]:
++            seq = self.seqs[p_idx]
++            if pos + h <= len(seq) and seq[pos : pos + h] == objetivo:
++                return True
++        return False
++
++
++def construir_indice(
++    piezas: Sequence[dict],
++    k_gram: int = 4,
++    df_max_postings: int = 800,
++    max_compases: int | None = None,
++) -> IndiceGIM:
++    """Indexa `piezas` mediante k-gramas de su secuencia invariante φ_A."""
++    seqs: list[tuple[int, ...]] = []
++    ids: list[str] = []
++    origenes: list[str] = []
++    invertido: dict[tuple[int, ...], list[tuple[int, int]]] = defaultdict(list)
++    df_sets: dict[tuple[int, ...], set[str]] = defaultdict(set)
++
++    for idx, p in enumerate(piezas):
++        toks = tuple(_codificar_token(t) for t in secuencia_invariante(p, max_compases=max_compases))
++        pid = str(p.get("id", f"pieza_{idx}"))
++        orig = _origen_de(p, idx)
++        seqs.append(toks)
++        ids.append(pid)
++        origenes.append(orig)
++        if len(toks) < k_gram:
++            continue
++        for pos in range(len(toks) - k_gram + 1):
++            gram = toks[pos : pos + k_gram]
++            invertido[gram].append((idx, pos))
++            df_sets[gram].add(orig)
++
++    df_origen = {g: len(origs) for g, origs in df_sets.items()}
++    return IndiceGIM(
++        seqs=seqs,
++        ids=ids,
++        origenes=origenes,
++        k_gram=k_gram,
++        invertido=dict(invertido),
++        df_origen=df_origen,
++        n_origenes=max(1, len(set(origenes))),
++        df_max_postings=df_max_postings,
++    )
++
++
++def coincidencia_maxima(
++    pieza: dict,
++    indice: IndiceGIM,
++    ignorar_id: str | None = None,
++    max_compases: int | None = None,
++) -> dict:
++    """Longitud máxima de subcadena invariante continua λ(x) de `pieza` presente en `indice`."""
++    toks = tuple(_codificar_token(t) for t in secuencia_invariante(pieza, max_compases=max_compases))
++    k = indice.k_gram
++    if len(toks) < k or not indice.invertido:
++        return {
++            "longitud_max": 0,
++            "id_match": None,
++            "origen_match": None,
++            "df_origen_match": 0,
++            "pos_consulta": None,
++            "pos_origen": None,
++            "n_tokens": len(toks),
++        }
++
++    mejor_len = 0
++    mejor_info: tuple[int, int, int, tuple[int, ...]] | None = None  # (p_idx, pos_orig, pos_q, anchor)
++    diags_vistas: set[tuple[int, int]] = set()
++    m = len(toks)
++
++    for pos_q in range(m - k + 1):
++        if m - pos_q <= mejor_len:
++            break
++        ancla = toks[pos_q : pos_q + k]
++        postings = indice.invertido.get(ancla)
++        if not postings:
++            continue
++        # Saltar k-gramas hiper-frecuentes solo si superan el tope duro; aun así prioriza menores desplazamientos
++        for p_idx, pos_o in postings[: indice.df_max_postings]:
++            if ignorar_id is not None and indice.ids[p_idx] == ignorar_id:
++                continue
++            diag = (p_idx, pos_o - pos_q)
++            if diag in diags_vistas:
++                continue
++            diags_vistas.add(diag)
++            ref = indice.seqs[p_idx]
++            n_ref = len(ref)
++            if n_ref - pos_o <= mejor_len:
++                continue
++            l_ext = k
++            while pos_q + l_ext < m and pos_o + l_ext < n_ref and toks[pos_q + l_ext] == ref[pos_o + l_ext]:
++                l_ext += 1
++            if l_ext > mejor_len:
++                mejor_len = l_ext
++                mejor_info = (p_idx, pos_o, pos_q, ancla)
++
++    if mejor_info is None:
++        return {
++            "longitud_max": 0,
++            "id_match": None,
++            "origen_match": None,
++            "df_origen_match": 0,
++            "pos_consulta": None,
++            "pos_origen": None,
++            "n_tokens": m,
++        }
++
++    p_idx, pos_o, pos_q, ancla = mejor_info
++    return {
++        "longitud_max": int(mejor_len),
++        "id_match": indice.ids[p_idx],
++        "origen_match": indice.origenes[p_idx],
++        "df_origen_match": int(indice.df_origen.get(ancla, 1)),
++        "pos_consulta": int(pos_q),
++        "pos_origen": int(pos_o),
++        "n_tokens": m,
++    }
++
++
++def _tokens_crudos(pieza: dict) -> tuple[tuple[int, int, int], ...]:
++    notas = sorted(pieza.get("notas", []), key=lambda x: (x[0], x[2], x[3]))
++    if len(notas) < 2:
++        return ()
++    out = []
++    ant_on = int(notas[0][0])
++    for on, dur, pitch, _ in notas:
++        out.append((int(pitch), int(dur), int(on) - ant_on))
++        ant_on = int(on)
++    return tuple(out)
++
++
++def agrupar_duplicados(
++    piezas: Sequence[dict],
++    h: int = 8,
++    umbral_jaccard: float = 0.5,
++    modo: str = "invariante",
++    max_postings: int = 1200,
++) -> dict:
++    """Agrupa piezas duplicadas o casi duplicadas mediante Jaccard ≥ `umbral_jaccard` sobre `h`-gramas."""
++    n = len(piezas)
++    ids = [str(p.get("id", f"pieza_{i}")) for i, p in enumerate(piezas)]
++    conjuntos: list[frozenset] = []
++    invertido: dict[tuple, list[int]] = defaultdict(list)
++
++    for idx, p in enumerate(piezas):
++        if modo == "invariante":
++            seq = tuple(_codificar_token(t) for t in secuencia_invariante(p))
++        elif modo == "crudo":
++            seq = _tokens_crudos(p)
++        else:
++            raise ValueError(f"Modo desconocido en agrupar_duplicados: {modo!r}")
++        if len(seq) < h:
++            conjuntos.append(frozenset())
++            continue
++        grams = frozenset(seq[i : i + h] for i in range(len(seq) - h + 1))
++        conjuntos.append(grams)
++        for g in grams:
++            invertido[g].append(idx)
++
++    pares_comunes: Counter[tuple[int, int]] = Counter()
++    for plist in invertido.values():
++        m = len(plist)
++        if m < 2 or m > max_postings:
++            continue
++        for a in range(m):
++            ia = plist[a]
++            sa = len(conjuntos[ia])
++            for b in range(a + 1, m):
++                ib = plist[b]
++                sb = len(conjuntos[ib])
++                if min(sa, sb) < umbral_jaccard * max(sa, sb):
++                    continue
++                pares_comunes[(ia, ib)] += 1
++
++    padre = list(range(n))
++
++    def _find(x: int) -> int:
++        while padre[x] != x:
++            padre[x] = padre[padre[x]]
++            x = padre[x]
++        return x
++
++    def _union(x: int, y: int) -> None:
++        rx, ry = _find(x), _find(y)
++        if rx != ry:
++            if rx < ry:
++                padre[ry] = rx
++            else:
++                padre[rx] = ry
++
++    n_pares = 0
++    for (ia, ib), inter in pares_comunes.items():
++        union_tam = len(conjuntos[ia]) + len(conjuntos[ib]) - inter
++        if union_tam > 0 and (inter / union_tam) >= umbral_jaccard:
++            n_pares += 1
++            _union(ia, ib)
++
++    grupos_map: dict[int, list[str]] = defaultdict(list)
++    for i in range(n):
++        grupos_map[_find(i)].append(ids[i])
++
++    multi = [sorted(g) for g in grupos_map.values() if len(g) > 1]
++    multi.sort(key=lambda g: (-len(g), g[0]))
++    return {
++        "modo": modo,
++        "h": h,
++        "umbral_jaccard": umbral_jaccard,
++        "n_piezas": n,
++        "n_clusters_total": len(grupos_map),
++        "n_clusters_multi": len(multi),
++        "n_en_clusters_multi": sum(len(g) for g in multi),
++        "n_pares_duplicados": n_pares,
++        "clusters": multi,
++    }
++
++
++def auditar_memorizacion(
++    muestras: Sequence[dict],
++    indice: IndiceGIM,
++    humano_nulo: Sequence[dict] | None = None,
++    umbrales: Sequence[int] = (6, 8, 10, 12, 16),
++    h_star: int | None = None,
++) -> dict:
++    """Audita memorización de `muestras` contra `indice` y calibra umbral `h_star` y ERR sobre `humano_nulo`."""
++    res_gen = []
++    for i, m in enumerate(muestras):
++        info = coincidencia_maxima(m, indice)
++        res_gen.append({"id": str(m.get("id", f"muestra_{i}")), **info})
++
++    lambdas_gen = [r["longitud_max"] for r in res_gen]
++    tasa_gen = {
++        str(u): float(sum(1 for lon in lambdas_gen if lon >= u) / max(1, len(lambdas_gen)))
++        for u in umbrales
++    }
++
++    tasa_hum: dict[str, float] = {}
++    lambdas_hum: list[int] = []
++    if humano_nulo is not None:
++        for i, h_p in enumerate(humano_nulo):
++            info = coincidencia_maxima(h_p, indice, ignorar_id=str(h_p.get("id", f"h_{i}")))
++            lambdas_hum.append(info["longitud_max"])
++        tasa_hum = {
++            str(u): float(sum(1 for lon in lambdas_hum if lon >= u) / max(1, len(lambdas_hum)))
++            for u in umbrales
++        }
++        if h_star is None:
++            elegibles = [u for u in sorted(umbrales) if tasa_hum[str(u)] <= 0.05]
++            h_star = int(elegibles[0]) if elegibles else int(max(umbrales))
++    elif h_star is None:
++        h_star = int(max(umbrales))
++
++    err: dict[str, float | None] = {}
++    for u in umbrales:
++        su = str(u)
++        if su not in tasa_hum:
++            err[su] = None
++        else:
++            tg, th = tasa_gen[su], tasa_hum[su]
++            if th > 0:
++                err[su] = float(tg / th)
++            else:
++                err[su] = 0.0 if tg == 0.0 else float("inf")
++
++    alertas = [r for r in res_gen if r["longitud_max"] >= h_star]
++    return {
++        "n_muestras": len(res_gen),
++        "n_humano_nulo": len(lambdas_hum),
++        "h_star": int(h_star),
++        "umbrales": list(umbrales),
++        "tasa_gen": tasa_gen,
++        "tasa_humano": tasa_hum,
++        "err": err,
++        "lambdas_gen": lambdas_gen,
++        "lambdas_humano": lambdas_hum,
++        "alertas": alertas,
++        "detalle_muestras": res_gen,
++    }
++
++
++def _eventos_de_decodificador(dec: Decodificador) -> list[EventoS]:
++    tpq = 12.0
++    bpm = float(dec.tempo) if dec.tempo > 0 else 120.0
++    seg_por_tick = 60.0 / (bpm * tpq)
++    eventos: list[EventoS] = []
++    for b, segs in enumerate(dec.segs):
++        t_bar = dec.inicios[b] if b < len(dec.inicios) else 0
++        for part, seg in segs.items():
++            for pos, pitch_rel, dur in seg:
++                eventos.append(
++                    (
++                        (t_bar + pos) * seg_por_tick,
++                        max(1e-4, dur * seg_por_tick),
++                        int(pitch_rel + dec.desp),
++                        int(part),
++                    )
++                )
++    eventos.sort(key=lambda x: (x[0], -x[2], x[3]))
++    return eventos
++
++
++def veto_gim_smc(
++    indice: IndiceGIM,
++    voc: Vocab,
++    h: int = 8,
++) -> Callable[[Decodificador, list[int]], list[int]]:
++    """Construye una restricción `restriccion(dec, cand)` compatible con `fuga.smc.generar_smc`.
++
++    Veta tokens que completarían o insertarían un h-grama invariante presente en `indice`.
++    Si todos los candidatos fueran vetados, conserva `cand` intacto para preservar la estabilidad SMC.
++    """
++    h_eff = max(indice.k_gram, int(h))
++
++    def _contiene_nuevo_hgrama(toks_antes: tuple[int, ...], toks_despues: Sequence[int]) -> bool:
++        n_d = len(toks_despues)
++        if n_d < h_eff:
++            return False
++        # Comprobar todos los h-gramas de toks_despues que difieran del prefijo previo (o el final si se alargó)
++        n_a = len(toks_antes)
++        inicio_cambio = 0
++        limite_comun = min(n_a, n_d)
++        while inicio_cambio < limite_comun and toks_antes[inicio_cambio] == toks_despues[inicio_cambio]:
++            inicio_cambio += 1
++        desde = max(0, inicio_cambio - h_eff + 1)
++        for i in range(desde, n_d - h_eff + 1):
++            if indice.contiene_hgrama(toks_despues[i : i + h_eff]):
++                return True
++        return False
++
++    def _restriccion(dec: Decodificador, cand: list[int]) -> list[int]:
++        if len(cand) <= 1 or dec.fase not in ("pos", "dur", "ecor_pitch", "eco_tr"):
++            return cand
++
++        eventos_base = _eventos_de_decodificador(dec)
++        if len(eventos_base) < h_eff - 1:
++            return cand
++
++        seg_por_tick = 60.0 / ((float(dec.tempo) if dec.tempo > 0 else 120.0) * 12.0)
++        grupos_base = agrupar_ataques(eventos_base)
++        toks_antes = tuple(_codificar_token(t) for t in _secuencia_desde_eventos(eventos_base))
++        t_bar = dec.inicios[dec.bar] if 0 <= dec.bar < len(dec.inicios) else 0
++
++        # Via rápida secuencial: cuando `pos`/`dur`/`ecor_pitch` añade una nota estrictamente posterior al último ataque
++        if dec.fase in ("pos", "dur", "ecor_pitch") and grupos_base and len(grupos_base) >= 2:
++            if dec.fase == "ecor_pitch":
++                pos_cand = dec.pend["ritmo"][dec.pend["k"]][0]
++            else:
++                pos_cand = dec.ult_pos
++            t_cand_s = (t_bar + pos_cand) * seg_por_tick
++            t_last, notas_last = grupos_base[-1]
++            if t_cand_s > t_last + TOL_ACORDE_S and len(toks_antes) >= h_eff - 1:
++                s_prev = max(ev[2] for ev in notas_last)
++                ioi_prev = max(0.025, t_last - grupos_base[-2][0])
++                ioi_cur = max(0.025, t_cand_s - t_last)
++                r_bin = max(-36, min(36, int(round(12.0 * math.log2(ioi_cur / ioi_prev)))))
++                prefijo = toks_antes[-(h_eff - 1) :]
++                filtrados: list[int] = []
++                for idx_tok in cand:
++                    s_tok = voc.itos[idx_tok]
++                    if not s_tok.startswith("PITCH_"):
++                        filtrados.append(idx_tok)
++                        continue
++                    p_abs = int(s_tok[6:]) + dec.desp
++                    tok_nuevo = _codificar_token((p_abs - s_prev, r_bin))
++                    if not indice.contiene_hgrama(prefijo + (tok_nuevo,)):
++                        filtrados.append(idx_tok)
++                return filtrados if filtrados else cand
++
++        # Ruta general (polifonía en mismo ataque o segmento ECO materializado)
++        filtrados_gen: list[int] = []
++        for idx_tok in cand:
++            s_tok = voc.itos[idx_tok]
++            nuevos: list[EventoS] = []
++            if s_tok.startswith("PITCH_") and dec.fase in ("pos", "dur"):
++                nuevos.append(((t_bar + dec.ult_pos) * seg_por_tick, 0.25, int(s_tok[6:]) + dec.desp, dec.p))
++            elif s_tok.startswith("PITCH_") and dec.fase == "ecor_pitch":
++                pos, dur = dec.pend["ritmo"][dec.pend["k"]]
++                nuevos.append(((t_bar + pos) * seg_por_tick, max(1e-4, dur * seg_por_tick), int(s_tok[6:]) + dec.desp, dec.p))
++            elif (s_tok.startswith("TRC_") or s_tok.startswith("TRD_")) and dec.fase == "eco_tr":
++                seg = transformar(dec._fuente(), s_tok[:3], int(s_tok[4:]), dec.tonica, dec.modo)
++                if seg:
++                    for pos, pitch_rel, dur in seg:
++                        nuevos.append(((t_bar + pos) * seg_por_tick, max(1e-4, dur * seg_por_tick), int(pitch_rel + dec.desp), dec.p))
++            else:
++                filtrados_gen.append(idx_tok)
++                continue
++
++            if not nuevos:
++                filtrados_gen.append(idx_tok)
++                continue
++            ev_cand = sorted(eventos_base + nuevos, key=lambda x: (x[0], -x[2], x[3]))
++            toks_desp = [_codificar_token(t) for t in _secuencia_desde_eventos(ev_cand)]
++            if not _contiene_nuevo_hgrama(toks_antes, toks_desp):
++                filtrados_gen.append(idx_tok)
++
++        return filtrados_gen if filtrados_gen else cand
++
++    return _restriccion
+diff --git a/rfc/RFC-FUGA-3.md b/rfc/RFC-FUGA-3.md
+new file mode 100644
+--- /dev/null
++++ b/rfc/RFC-FUGA-3.md
+@@ -0,0 +1,84 @@
++# RFC-FUGA-3 — Medición estructural, guardia invariante de memorización y gobernanza de datos
++
++Estado: Borrador con núcleo implementado en CPU ([`fuga/ech.py`](../fuga/ech.py), [`fuga/gim.py`](../fuga/gim.py)) y falsación pre-registrada ejecutada ([`ensayo/rfc3_resultados.json`](../ensayo/rfc3_resultados.json))  
++Fecha: 2026-12-08  
++Firmado: OMRI  
++Expedición: `fuga-musica-2026`  
++Depende de: RFC-FUGA-1 (`fuga/tokenizer.py`, `fuga/metrics.py`, `fuga/smc.py`), RFC-FUGA-2 (`fuga/interprete.py`)
++
++> **Regla de tinta.** Cada párrafo sustantivo abre con **`HECHO.`** cuando afirma algo respaldado por fuentes verificadas del repositorio (`expedicion/`) o por ejecución reproducida en este árbol (`ensayo/`), o con **`PROPUESTA.`** cuando define un mecanismo aún por validar en GPU/escala o una línea normativa propuesta. Lo que no esté cerrado en CPU queda marcado como pendiente antes de escalar.
++
++---
++
++## 1. Problema y anclas empíricas y legales
++
++**HECHO.** En evaluación de audio generativo, el FAD padece sesgo por tamaño de muestra, sensibilidad al *embedding* y supuesto gaussiano (`arXiv:2311.01616` y `arXiv:2502.15602`, confirmados de forma independiente); como alternativa sin supuesto gaussiano se propuso KAD (MMD entre conjuntos de *embeddings*), aunque su validación original es de audio general. Una revisión de 2025 (`arXiv:2509.00051`) documenta que las métricas simbólicas habituales —entropía de clases de altura, consistencia rítmica y tasas de repetición— no están estandarizadas ni cuentan con validación de correlación con juicio humano en las fuentes del barrido.
++
++**HECHO.** El propio ensayo previo de RFC-FUGA-1 ([`ensayo/prerregistro.md`](../ensayo/prerregistro.md)) declaró como límite que su métrica direccional de repetición por *lag* (`fuga/metrics.py`) podía ser engañada por un operador de copia periódica sin función musical real (`D7` faltante). Por otra parte, los litigios y marcos regulatorios de 2025–2026 elevan la auditoría de memorización a requisito de primer orden: el Tribunal Regional de Múnich I falló contra Suno en *GEMA v. Suno* (31 de julio de 2026, aún no firme) considerando que almacenar canciones protegidas en el modelo infringe el derecho de reproducción; UMG-Udio y WMG-Suno anunciaron acuerdos hacia plataformas con licencia para 2026; y el *EU AI Act* exige desde el 2 de agosto de 2025 un resumen público del contenido de entrenamiento con la plantilla oficial y una política de cumplimiento de derechos de autor, con capacidad sancionadora desde el 2 de agosto de 2026.
++
++**HECHO.** En audio existen auditorías por espacio CLAP (Stable Audio Open, `arXiv:2407.14358`) y estimadores sobre audio crudo (MiRA, `arXiv:2407.14364`), pero en el dominio simbólico el aumento de datos por transposición (12 semitonos) y por escalado de tempo convierte cualquier filtro o hash sobre *tokens* literales en un control permeable. En [`corpus_pd.jsonl`](../data/corpus_pd.jsonl) ($N = 14{,}955$ piezas de `music21 core`), un índice crudo de 8-gramas deja pasar 13 de cada 16 copias exactas transpuestas $+5$ semitonos y escaladas $\times 1.25$ en tempo en nuestro control positivo (`E2-0`).
++
++---
++
++## 2. Escalera metamórfica y medición estructural (`fuga/ech.py`)
++
++### 2.1 Representación invariante en tiempo continuo y espectro ECH
++
++**HECHO.** [`fuga/ech.py`](../fuga/ech.py) convierte tanto partituras en *ticks* como secuencias expresivas continuas `(t_on_s, dur_s, pitch, parte)` mediante `a_segundos(pieza, max_compases=64)`, eliminando compases iniciales vacíos previos al primer ataque (`T3`) y conservando los compases reales sin fragmentarlos por `MAX_POS=192` (`_compases_limpios`, `T6`). Sobre esa línea continua agrupa ataques simultáneos dentro de una tolerancia de acorde (`TOL_ACORDE_S = 0.022 s`) y estima la tónica Krumhansl-Kessler ponderada por duración (`estimar_tonica_kk`), extrayendo tres vistas invariantes discretas (`extraer_vistas`):
++
++1. **Vista $A$ (skyline melódico invariante):** intervalo cromático entre cimas melódicas sucesivas e intervalo entre ataques cuantizado logarítmicamente en pasos de $3/12$ de octava.
++2. **Vista $B$ (textura acórdica sobre el bajo):** salto del bajo, cardinalidad simultánea acotada, clases de intervalo respecto al bajo y razón logarítmica de duraciones medias.
++3. **Vista $H$ (armonía por sub-compás):** 4 subdivisiones continuas por compás con perfil de clases de altura rotado a la tónica estimada (`(pitch - tonica) % 12`).
++
++**HECHO.** Sobre cada vista $v \in \{A, B, H\}$, `costes_horizontes` ejecuta programación dinámica LZ77 con punteros Elias-$\gamma$ acotados al horizonte $L \in \{1, 2, 4, 8, 16, 32, 64, \infty\}$, devolviendo el vector `espectro_ech` de 24 dimensiones junto con dos líneas base justas: `compresibilidad_global` (`C64/C0`, 3 dimensiones a horizonte irrestricto sobre las mismas vistas invariantes) y `perfil_lags_ssm` (`SSM-lag`, 7 dimensiones de similitud armónica multi-*lag* para $l \in \{1, 2, 4, 8, 16\}$, media y entropía). La puntuación de anomalía por pieza usa la distancia media bilateral a los $k = 5$ vecinos más cercanos de un conjunto de referencia estandarizado (`puntaje_anomalia`) y distancia distribucional mediante $\text{MMD}^2$ insesgado con kernel RBF multiescala (`mmd2_rbf`).
++
++### 2.2 Escalera metamórfica (`D1..D7`, `T1..T6`) y resultados de falsación `E3-0`
++
++**HECHO.** `destruir` y `transformar_invariante` implementan los 7 destructores (`D1` barajado global de notas, `D2` colapso rítmico, `D3` ruido tonal $\pm 2..5$ semitonos, `D4` permutación de compases, `D5` permutación de bloques de 4 compases, `D6` *collage* cruzado entre piezas y `D7` repetición periódica degenerada de los primeros 4 compases) y las 6 transformaciones preservadoras de forma (`T1` transposición, `T2` escalado de tempo, `T3` silencio inicial, `T4` truncamiento de cola, `T5` microtiempo continuo gaussiano en $\pm 10\,\text{ms}$ y `T6` duplicación de resolución `tpq`).
++
++**HECHO.** El ensayo pre-registrado [`E3-0`](../ensayo/prerregistro_rfc3.md) ($R_{\text{ref}} = 500$ de `train`, $R_{\text{eval}} = 500$ de `val ∪ test`, semilla `20261208`, `155.23 s` en CPU) arrojó los siguientes resultados verificados en [`ensayo/rfc3_resultados.json`](../ensayo/rfc3_resultados.json):
++
++- **`KE4` (Monotonía del espectro) — PASA:** **0** violaciones de $C(L_1) \ge C(L_2)$ en las $500 \times 3$ secuencias evaluadas.
++- **`KE2` (Resolución del punto ciego `D7`) — PASA:** la métrica direccional de auto-similitud tipo RFC-FUGA-1 (`SSM_direccional`) eleva su media de `0.466` en real a `0.663` en `D7`, invirtiendo su discriminación (`AUC = 0.143`), mientras `ECH` bilateral separa `D7` con **`AUC = 0.998`**, `FPR@q95 = 1.000` y `MMD² = 0.721` ($p = 0.005$).
++- **`KE1` (Superioridad de ECH sobre `C64/C0` en `D4/D5`) — NO PASA:** `ECH` supera con claridad a `C64/C0` en colapso rítmico `D2` (`0.901` frente a `0.731`, $\Delta\text{AUC} = +0.171$, IC95 `[+0.142, +0.197]`), pero no alcanza $\text{AUC} \ge 0.80$ ni vence a `C64/C0` en permutación de compases `D4` (`0.445` vs `0.608`) ni de bloques de 4 compases `D5` (`0.456` vs `0.508`) en este corpus mixto. Se retira en consecuencia cualquier afirmación de superioridad no estratificada del espectro ECH de 24 dimensiones sobre la compresión invariante global en muestras heterogéneas sin estratificación por género/forma.
++- **`KE3` (Invariancia bajo `T1..T6`) — NO PASA por `0.018` en `T5`:** `T1, T2, T3, T6` alcanzan invariancia estricta (`AUC = 0.500`, `FPR@q95 = 0.044..0.046`), `T4` obtiene `AUC = 0.497, FPR = 0.056`, y `T5` ($\pm 10\,\text{ms}$) obtiene `AUC = 0.578 < 0.60` y `FPR = 0.098` (superior al tope estricto pre-registrado de `0.08`, aunque reduciendo a más de la mitad la inestabilidad de `C64/C0`, que sube a `FPR = 0.246, AUC = 0.638`).
++
++**PROPUESTA.** Para la evaluación futura sobre modelos a escala GPU (Lakh/PDMX), la comparación distribucional ("KAD-forma") deberá estratificar explícitamente $R_{\text{ref}}$ por género/longitud (atacando la mezcla de corales breves y movimientos largos observada en `KE1`) e incorporar coherencia de doble salida entre MIDI generado y re-transcripción automática de audio (`AMT`).
++
++---
++
++## 3. Guardia Invariante de Memorización GIM (`fuga/gim.py`)
++
++### 3.1 Skyline invariante, índice por origen y veto en decodificación SMC
++
++**HECHO.** [`fuga/gim.py`](../fuga/gim.py) implementa la secuencia skyline invariante $\varphi_A(x) = [(\Delta p_i, \Delta\tau_i)]$, el índice invertido por 4-gramas con frecuencia documental por libro/origen (`origen = id.split("#")[0]`, `construir_indice`), el cálculo de subcadena continua máxima $\lambda(x)$ (`coincidencia_maxima`), la agrupación de duplicados mediante *Jaccard* sobre 8-gramas (`agrupar_duplicados`), la calibración contra un nulo humano con cálculo de $\text{ERR}(h)$ (`auditar_memorizacion`) y el *callback* de veto en tiempo de inferencia `veto_gim_smc(indice, voc, h=8)`, integrado directamente con el parámetro `restriccion` de `fuga.smc.generar_smc` (`fuga/smc.py`). Cuando todos los *tokens* candidatos dispararían una coincidencia de $h$-gramas, el veto conserva el conjunto candidato completo para no colapsar los pesos de importancia SMC (`z_t > 0`).
++
++### 3.2 Resultados de `E2-0` en `corpus_pd` y 36 muestras MIDI generadas
++
++**HECHO.** El ensayo pre-registrado `E2-0` indexó las `14,102` piezas de `train`, midió el nulo humano sobre las `478` piezas de `test` y auditó las `36` muestras MIDI presentes en `muestras/final_publicado` y `muestras/fuga_s_rel_3h/romantico12` (en versión plana e interpretada `_romantico.mid`), en `18.18 s` totales:
++
++- **`KG1` — NO PASA solo por `crudo > 0` (`18.75%`); sensibilidad invariante `100%`:** sobre el control positivo de 16 piezas transpuestas $+5$ semitonos y escaladas $\times 1.25$, `coincidencia_maxima` recuperó **16/16 (`100%`)** con $\lambda \in [26, 123]$; el contraste crudo encontró 3/16 (`18.75%`) porque `train` ya incluía variantes transpuestas previas en `essenFolksong`. En deduplicación sobre `train` (`h = 8`, Jaccard $\ge 0.50$), el modo invariante detectó **757 pares / 597 clústeres multi-pieza (`1,263` piezas)** frente a **526 pares / 427 clústeres (`894` piezas)** del modo crudo: **+43.9% pares duplicados** y **205 clústeres estrictamente invariantes**.
++- **`KG2` — PASA:** el nulo humano en `test` presenta mediana `8`, `p95 = 58`, `p99 = 128.61` y máximo `179` (`24.7%` con $\lambda \ge 16$), revelando filtración de arreglos/variantes cercanas entre `train` y `test` en `corpus_pd` al no haber sido deduplicado con criterios invariantes. En contraste, ninguna de las **36** muestras generadas supera $\lambda = 8$ (`tasa_gen(10..16) = 0.0`, `ERR(6) = 0.438`, `ERR(8) = 0.142`, `ERR(10..16) = 0.0`, **0 alertas** sobre $h^* = 16$).
++
++**PROPUESTA.** Para entrenamiento en GPU sobre corpus grandes (Lakh/PDMX, ensayo `E2-1`), GIM se completará con la pérdida *goldfish* invariante con exención por frecuencia documental (`DF(κ) ≤ f_max`) y exención de primera aparición, verificando reducción $\ge 50\%$ relativa de extracción descubrible (`DER`) sobre canarios realistas frente a *goldfish* crudo.
++
++---
++
++## 4. Gobernanza de datos y cumplimiento
++
++**HECHO.** El hallazgo de `24.7%` de solapamiento de $\ge 16$ pasos invariantes entre `train` y `test` en `corpus_pd` demuestra que particionar por identificador de archivo sin deduplicación invariante previa no aísla arreglos ni variantes folclóricas compartidas entre conjuntos. Por su parte, las fuentes documentan que PDMX supera las 250K partituras marcadas como dominio público (`arXiv:2409.10831`), mientras las colecciones tipo Lakh cubren la compilación y no necesariamente las obras subyacentes.
++
++**PROPUESTA.** Antes de cualquier corrida de preentrenamiento en GPU (`Paso 4` y `Paso 5` de la hoja de ruta):
++1. Aplicar `agrupar_duplicados(..., modo="invariante")` antes del particionado `train/val/test`, manteniendo al menos una pieza representativa por clúster y garantizando cero fuga de clústeres entre particiones.
++2. En cualquier ingestión combinada PDMX + Lakh, marcar como excluidas o sospechosas las partituras que caigan en un clúster invariante emparejado con obras comerciales protegidas, conservando un registro auditable por origen compatible con el resumen público exigido por el *EU AI Act*.
++3. Incorporar `espectro_ech` + `D7` y `auditar_memorizacion` en el cierre automático de cada *checkpoint* candidato antes de publicar pesos o muestras.
++
++---
++
++## 5. Interfaz verificada y criterios de salida a producción
++
++**HECHO.** El núcleo CPU queda implementado y cubierto por [`tests/test_rfc3.py`](../tests/test_rfc3.py) y [`scripts/ensayo_rfc3.py`](../scripts/ensayo_rfc3.py):
++- `fuga/ech.py`: `a_segundos`, `estimar_tonica_kk`, `extraer_vistas`, `costes_horizontes`, `espectro_ech`, `compresibilidad_global`, `perfil_lags_ssm`, `ajustar_referencia`, `puntaje_anomalia`, `mmd2_rbf`, `auc_pareado`, `bootstrap_delta_auc`, `destruir` (`D1..D7`), `transformar_invariante` (`T1..T6`).
++- `fuga/gim.py`: `secuencia_invariante`, `IndiceGIM`, `construir_indice`, `coincidencia_maxima`, `agrupar_duplicados`, `auditar_memorizacion`, `veto_gim_smc`.
++
++**PROPUESTA.** Condiciones pendientes para cerrar `RFC-FUGA-3` en estado final de producción (junto con `Paso 4` y `Paso 5`): cargadores dedicados de PDMX/Lakh con deduplicación invariante por clúster, entrenamiento GPU de ablación con pérdida *goldfish* invariante (`E2-1`), estratificación de referencia para métricas distribucionales (`KAD-forma`) y auditoría sobre canarios realistas en *checkpoints* de escala completa.
+diff --git a/scripts/ensayo_rfc3.py b/scripts/ensayo_rfc3.py
+new file mode 100644
+--- /dev/null
++++ b/scripts/ensayo_rfc3.py
+@@ -0,0 +1,410 @@
++"""Ensayo CPU pre-registrado de RFC-FUGA-3: escalera metamórfica (E3-0) y auditoría GIM (E2-0).
++
++Uso:
++    python scripts/ensayo_rfc3.py --datos data/corpus_pd.jsonl --out ensayo/rfc3_resultados.json
++"""
++from __future__ import annotations
++
++import argparse
++import json
++import random
++import sys
++import time
++from pathlib import Path
++
++import mido
++import numpy as np
++
++_RAIZ = str(Path(__file__).resolve().parents[1])
++if _RAIZ not in sys.path:
++    sys.path.insert(0, _RAIZ)
++
++DESTRUCTORES = ("D1", "D2", "D3", "D4", "D5", "D6", "D7")
++TRANSFORMACIONES = ("T1", "T2", "T3", "T4", "T5", "T6")
++
++
++def cargar_midi_como_pieza(ruta: str | Path, pieza_id: str | None = None) -> dict:
++    """Convierte un archivo MIDI en diccionario estándar `{id, tpq, tempo, compases, notas}`."""
++    path = Path(ruta)
++    mid = mido.MidiFile(path)
++    tpq_orig = max(1, int(mid.ticks_per_beat))
++    tpq_dest = 12
++
++    tempo_us = 500000
++    activas: dict[tuple[int, int], tuple[int, int]] = {}  # (canal, pitch) -> (tick_on, parte)
++    notas_raw: list[tuple[int, int, int, int]] = []
++    max_tick = 0
++
++    for t_idx, track in enumerate(mid.tracks):
++        tick = 0
++        for msg in track:
++            tick += int(msg.time)
++            if tick > max_tick:
++                max_tick = tick
++            if msg.type == "set_tempo":
++                tempo_us = int(msg.tempo)
++            elif msg.type == "note_on" and msg.velocity > 0:
++                if getattr(msg, "channel", 0) == 9:
++                    continue
++                clave = (getattr(msg, "channel", 0), int(msg.note))
++                if clave in activas:
++                    on_prev, parte_prev = activas.pop(clave)
++                    dur_t = max(1, tick - on_prev)
++                    notas_raw.append((on_prev, dur_t, clave[1], parte_prev))
++                parte = getattr(msg, "channel", 0) if getattr(msg, "channel", 0) > 0 else t_idx
++                activas[clave] = (tick, parte)
++            elif msg.type == "note_off" or (msg.type == "note_on" and msg.velocity == 0):
++                if getattr(msg, "channel", 0) == 9:
++                    continue
++                clave = (getattr(msg, "channel", 0), int(msg.note))
++                if clave in activas:
++                    on_prev, parte_prev = activas.pop(clave)
++                    dur_t = max(1, tick - on_prev)
++                    notas_raw.append((on_prev, dur_t, clave[1], parte_prev))
++
++    for ( _canal, pitch), (on_prev, parte_prev) in activas.items():
++        notas_raw.append((on_prev, max(1, max_tick - on_prev), pitch, parte_prev))
++
++    escala = tpq_dest / float(tpq_orig)
++    notas = sorted(
++        (
++            (
++                int(round(on * escala)),
++                max(1, int(round(dur * escala))),
++                int(pitch),
++                int(parte),
++            )
++            for on, dur, pitch, parte in notas_raw
++        ),
++        key=lambda x: (x[0], x[2], x[3]),
++    )
++    fin = max((o + d for o, d, _, _ in notas), default=48)
++    paso = 4 * tpq_dest
++    compases = list(range(0, max(paso, fin + 1), paso))
++    bpm = round(60_000_000.0 / max(1, tempo_us), 3)
++    return {
++        "id": pieza_id or path.stem,
++        "tpq": tpq_dest,
++        "tempo": bpm,
++        "compases": compases,
++        "notas": notas,
++    }
++
++
++def _es_elegible(pieza: dict, min_compases: int = 16) -> bool:
++    return len(pieza.get("compases", [])) >= min_compases and len(pieza.get("notas", [])) >= 16
++
++
++def _vectores_metricas(piezas: list[dict]) -> dict[str, np.ndarray]:
++    from fuga.ech import compresibilidad_global, espectro_ech, perfil_lags_ssm
++
++    ech_l = []
++    c64_l = []
++    ssm_l = []
++    for p in piezas:
++        v_ech = espectro_ech(p)
++        ech_l.append(v_ech)
++        c64_l.append(compresibilidad_global(p))
++        ssm_l.append(perfil_lags_ssm(p))
++    return {
++        "ECH": np.vstack(ech_l),
++        "C64_C0": np.vstack(c64_l),
++        "SSM_lag": np.vstack(ssm_l),
++    }
++
++
++def _testigo_mmd(vectores: np.ndarray, ajuste) -> np.ndarray:
++    Z = (vectores - ajuste.media) / ajuste.escala
++    z2 = np.sum(Z * Z, axis=1, keepdims=True)
++    r2 = np.sum(ajuste.z_ref * ajuste.z_ref, axis=1, keepdims=True).T
++    d2 = np.maximum(0.0, z2 + r2 - 2.0 * (Z @ ajuste.z_ref.T))
++    K = np.zeros_like(d2)
++    for g in ajuste.gammas:
++        K += np.exp(-g * d2)
++    K /= len(ajuste.gammas)
++    return -K.mean(axis=1)
++
++
++def ejecutar_e3_0(todos: list[dict], semilla: int = 20261208, n_muestra: int = 500) -> dict:
++    """Ejecuta el experimento pre-registrado E3-0 (escalera metamórfica)."""
++    from fuga.data import particion
++    from fuga.ech import (
++        ajustar_referencia,
++        auc_pareado,
++        bootstrap_delta_auc,
++        destruir,
++        mmd2_rbf,
++        puntaje_anomalia,
++        transformar_invariante,
++    )
++
++    t0 = time.monotonic()
++    tr = [p for p in todos if particion(p) == "train" and _es_elegible(p)]
++    vt = [p for p in todos if particion(p) in ("val", "test") and _es_elegible(p)]
++
++    n_ref = min(n_muestra, len(tr))
++    n_ev = min(n_muestra, len(vt))
++    r_ref = random.Random(semilla).sample(tr, n_ref)
++    r_eval = random.Random(semilla + 1).sample(vt, n_ev)
++
++    mats_ref = _vectores_metricas(r_ref)
++    mats_eval = _vectores_metricas(r_eval)
++
++    # Verifica KE4: monotonía C(L1) >= C(L2) en 100% de piezas reales evaluadas
++    violaciones_monotonia = 0
++    for row in mats_eval["ECH"]:
++        for off in (0, 8, 16):
++            bloque = row[off : off + 8]
++            if np.any(np.diff(bloque) > 1e-12):
++                violaciones_monotonia += 1
++                break
++
++    ajustes = {m: ajustar_referencia(mat) for m, mat in mats_ref.items()}
++    umbrales_q95 = {m: float(np.quantile(aj.dist_ref_knn, 0.95)) for m, aj in ajustes.items()}
++    eval_knn = {m: puntaje_anomalia(mats_eval[m], ajustes[m]) for m in mats_eval}
++    eval_rbf = {m: _testigo_mmd(mats_eval[m], ajustes[m]) for m in mats_eval}
++
++    # Baseline direccional de RFC-FUGA-1 (promedio simple de similitud multi-lag)
++    ssm_dir_eval = mats_eval["SSM_lag"][:, :5].mean(axis=1)
++
++    resultados_d: dict[str, dict] = {}
++    for idx_d, d in enumerate(DESTRUCTORES):
++        piezas_d = [
++            destruir(p, d, semilla + 100 * (idx_d + 1) + i, pareja=r_eval[(i + 1) % n_ev])
++            for i, p in enumerate(r_eval)
++        ]
++        mats_d = _vectores_metricas(piezas_d)
++        fila_d: dict[str, dict] = {}
++        knn_por_metrica = {}
++        for m in ("ECH", "C64_C0", "SSM_lag"):
++            sk = puntaje_anomalia(mats_d[m], ajustes[m])
++            sr = _testigo_mmd(mats_d[m], ajustes[m])
++            knn_por_metrica[m] = sk
++            mmd_val, mmd_p = mmd2_rbf(mats_eval[m], mats_d[m], ajuste=ajustes[m], n_perm=200, semilla=semilla + idx_d)
++            fila_d[m] = {
++                "auc_knn": float(auc_pareado(eval_knn[m], sk)),
++                "auc_rbf": float(auc_pareado(eval_rbf[m], sr)),
++                "fpr_q95": float((sk > umbrales_q95[m]).mean()),
++                "mmd2": float(mmd_val),
++                "mmd2_p": float(mmd_p if mmd_p is not None else 1.0),
++            }
++        ssm_dir_d = mats_d["SSM_lag"][:, :5].mean(axis=1)
++        fila_d["SSM_direccional"] = {
++            "auc_menor_es_anomalo": float(auc_pareado(-ssm_dir_eval, -ssm_dir_d)),
++            "media_eval": float(ssm_dir_eval.mean()),
++            "media_destruido": float(ssm_dir_d.mean()),
++        }
++        fila_d["delta_auc_ech_vs_c64"] = bootstrap_delta_auc(
++            eval_knn["ECH"], knn_por_metrica["ECH"], eval_knn["C64_C0"], knn_por_metrica["C64_C0"], semilla=semilla + idx_d
++        )
++        fila_d["delta_auc_rbf_ech_vs_c64"] = bootstrap_delta_auc(
++            eval_rbf["ECH"], _testigo_mmd(mats_d["ECH"], ajustes["ECH"]),
++            eval_rbf["C64_C0"], _testigo_mmd(mats_d["C64_C0"], ajustes["C64_C0"]),
++            semilla=semilla + 50 + idx_d,
++        )
++        resultados_d[d] = fila_d
++
++    resultados_t: dict[str, dict] = {}
++    for idx_t, t in enumerate(TRANSFORMACIONES):
++        piezas_t = [transformar_invariante(p, t, semilla + 1000 * (idx_t + 1) + i) for i, p in enumerate(r_eval)]
++        mats_t = _vectores_metricas(piezas_t)
++        fila_t: dict[str, dict] = {}
++        for m in ("ECH", "C64_C0", "SSM_lag"):
++            sk = puntaje_anomalia(mats_t[m], ajustes[m])
++            mmd_val, mmd_p = mmd2_rbf(mats_eval[m], mats_t[m], ajuste=ajustes[m], n_perm=200, semilla=semilla + 500 + idx_t)
++            fila_t[m] = {
++                "auc_knn": float(auc_pareado(eval_knn[m], sk)),
++                "fpr_q95": float((sk > umbrales_q95[m]).mean()),
++                "mmd2": float(mmd_val),
++                "mmd2_p": float(mmd_p if mmd_p is not None else 1.0),
++            }
++        resultados_t[t] = fila_t
++
++    # Evaluación estricta de criterios pre-registrados KE1..KE4
++    ke1_auc_ok = resultados_d["D4"]["ECH"]["auc_knn"] >= 0.80 and resultados_d["D5"]["ECH"]["auc_knn"] >= 0.80
++    d4_ic = resultados_d["D4"]["delta_auc_ech_vs_c64"]["ic95"]
++    d5_ic = resultados_d["D5"]["delta_auc_ech_vs_c64"]["ic95"]
++    ke1_supera = (d4_ic[0] > 0 or d5_ic[0] > 0) and (d4_ic[1] >= 0 and d5_ic[1] >= 0)
++    ke1_pasa = bool(ke1_auc_ok and ke1_supera)
++
++    auc_ech_d7 = resultados_d["D7"]["ECH"]["auc_knn"]
++    auc_ssm_knn_d7 = resultados_d["D7"]["SSM_lag"]["auc_knn"]
++    auc_ssm_dir_d7 = resultados_d["D7"]["SSM_direccional"]["auc_menor_es_anomalo"]
++    ke2_pasa = bool(auc_ech_d7 >= 0.85 and (auc_ech_d7 > auc_ssm_knn_d7 or auc_ssm_dir_d7 < 0.75))
++
++    ke3_pasa = True
++    for t in TRANSFORMACIONES:
++        tope_fpr = 0.08 if t in ("T1", "T2", "T3", "T5") else 0.10
++        if resultados_t[t]["ECH"]["fpr_q95"] > tope_fpr or resultados_t[t]["ECH"]["auc_knn"] >= 0.60:
++            ke3_pasa = False
++
++    ke4_pasa = violaciones_monotonia == 0
++
++    return {
++        "n_ref": n_ref,
++        "n_eval": n_ev,
++        "duracion_s": round(time.monotonic() - t0, 2),
++        "violaciones_monotonia": violaciones_monotonia,
++        "umbrales_q95": umbrales_q95,
++        "eval_fpr_q95": {m: float((eval_knn[m] > umbrales_q95[m]).mean()) for m in mats_eval},
++        "destructores": resultados_d,
++        "transformaciones": resultados_t,
++        "veredictos": {
++            "KE1": ke1_pasa,
++            "KE2": ke2_pasa,
++            "KE3": ke3_pasa,
++            "KE4": ke4_pasa,
++        },
++    }
++
++
++def _tiene_duplicados_invariantes_transpuestos(p_a: dict, p_b: dict) -> bool:
++    from fuga.gim import secuencia_invariante
++
++    return secuencia_invariante(p_a)[:12] == secuencia_invariante(p_b)[:12]
++
++
++def ejecutar_e2_0(todos: list[dict], dirs_midis: list[str], semilla: int = 20261208) -> dict:
++    """Ejecuta el experimento pre-registrado E2-0 (GIM: deduplicación, control positivo, nulo humano y muestras)."""
++    from fuga.data import particion
++    from fuga.gim import (
++        _tokens_crudos,
++        agrupar_duplicados,
++        auditar_memorizacion,
++        coincidencia_maxima,
++        construir_indice,
++        secuencia_invariante,
++    )
++
++    t0 = time.monotonic()
++    tr = [p for p in todos if particion(p) == "train"]
++    te = [p for p in todos if particion(p) == "test"]
++
++    indice = construir_indice(tr, k_gram=4)
++
++    # Control positivo: 16 piezas de train transpuestas +5 st y tempo ×1.25
++    elegibles_ctrl = [p for p in tr if len(secuencia_invariante(p)) >= 16]
++    ctrl_base = random.Random(semilla + 2).sample(elegibles_ctrl, min(16, len(elegibles_ctrl)))
++    ctrl_transp = [
++        {
++            **p,
++            "id": f"{p['id']}::ctrl_t5_125",
++            "tempo": float(p.get("tempo", 120.0) or 120.0) * 1.25,
++            "notas": [(o, d, min(127, pitch + 5), v) for o, d, pitch, v in p["notas"]],
++        }
++        for p in ctrl_base
++    ]
++    lambdas_ctrl = [coincidencia_maxima(p, indice)["longitud_max"] for p in ctrl_transp]
++    # Verificar recuperación cruda sobre tuplas crudas de 8-gramas (hash de 8-gramas para memoria acotada)
++    crudos_train = {
++        hash(toks[j : j + 8])
++        for p in tr
++        for toks in (_tokens_crudos(p),)
++        for j in range(max(0, len(toks) - 8 + 1))
++    }
++    ctrl_crudo_hits = 0
++    for p in ctrl_transp:
++        toks_c = _tokens_crudos(p)
++        if any(hash(toks_c[j : j + 8]) in crudos_train for j in range(max(0, len(toks_c) - 8 + 1))):
++            ctrl_crudo_hits += 1
++
++    # Deduplicación invariante vs cruda sobre train
++    dedup_inv = agrupar_duplicados(tr, h=8, umbral_jaccard=0.5, modo="invariante")
++    dedup_crudo = agrupar_duplicados(tr, h=8, umbral_jaccard=0.5, modo="crudo")
++
++    # Muestras MIDI generadas
++    muestras = []
++    for d in dirs_midis:
++        dp = Path(d)
++        if not dp.exists():
++            continue
++        for mid_f in sorted(dp.glob("*.mid")):
++            muestras.append(cargar_midi_como_pieza(mid_f, pieza_id=f"{dp.parent.name}/{dp.name}/{mid_f.name}"))
++
++    auditoria = auditar_memorizacion(muestras, indice, humano_nulo=te, umbrales=(6, 8, 10, 12, 16))
++    # Resumir distribución del nulo humano sin almacenar los 478 enteros crudos si se prefiere compacto
++    lh = np.array(auditoria["lambdas_humano"], dtype=np.float64)
++    resumen_hum = {
++        "n": int(len(lh)),
++        "media": float(lh.mean()) if len(lh) else 0.0,
++        "p50": float(np.quantile(lh, 0.50)) if len(lh) else 0.0,
++        "p95": float(np.quantile(lh, 0.95)) if len(lh) else 0.0,
++        "p99": float(np.quantile(lh, 0.99)) if len(lh) else 0.0,
++        "max": int(lh.max()) if len(lh) else 0,
++    }
++    auditoria_compacta = {k: v for k, v in auditoria.items() if k != "lambdas_humano"}
++    auditoria_compacta["resumen_humano"] = resumen_hum
++
++    tasa_ctrl_inv = sum(1 for lam in lambdas_ctrl if lam >= 12) / max(1, len(lambdas_ctrl))
++    tasa_ctrl_crudo = ctrl_crudo_hits / max(1, len(ctrl_transp))
++    set_clusters_inv = {tuple(c) for c in dedup_inv["clusters"]}
++    set_clusters_crudo = {tuple(c) for c in dedup_crudo["clusters"]}
++
++    kg1_pasa = bool(
++        tasa_ctrl_inv == 1.0
++        and tasa_ctrl_crudo == 0.0
++        and (
++            dedup_inv["n_pares_duplicados"] >= max(1, dedup_crudo["n_pares_duplicados"])
++            and set_clusters_inv != set_clusters_crudo
++        )
++    )
++    kg2_pasa = bool(len(te) > 0 and len(muestras) > 0 and auditoria["h_star"] in (6, 8, 10, 12, 16))
++
++    return {
++        "n_train_indexadas": len(tr),
++        "n_test_humano": len(te),
++        "n_muestras_midi": len(muestras),
++        "duracion_s": round(time.monotonic() - t0, 2),
++        "control_positivo": {
++            "n": len(ctrl_transp),
++            "lambdas_inv": lambdas_ctrl,
++            "tasa_inv_ge_12": tasa_ctrl_inv,
++            "tasa_crudo_ge_8": tasa_ctrl_crudo,
++        },
++        "deduplicacion": {
++            "invariante": {k: v for k, v in dedup_inv.items() if k != "clusters"} | {"n_clusters_top5": dedup_inv["clusters"][:5]},
++            "crudo": {k: v for k, v in dedup_crudo.items() if k != "clusters"} | {"n_clusters_top5": dedup_crudo["clusters"][:5]},
++            "clusters_solo_invariantes": len(set_clusters_inv - set_clusters_crudo),
++        },
++        "auditoria": auditoria_compacta,
++        "veredictos": {
++            "KG1": kg1_pasa,
++            "KG2": kg2_pasa,
++        },
++    }
++
++
++def main(argv: list[str] | None = None) -> int:
++    from fuga.data import cargar
++
++    ap = argparse.ArgumentParser(description="Ensayo pre-registrado RFC-FUGA-3 (CPU)")
++    ap.add_argument("--datos", default="data/corpus_pd.jsonl")
++    ap.add_argument("--out", default="ensayo/rfc3_resultados.json")
++    ap.add_argument("--semilla", type=int, default=20261208)
++    ap.add_argument("--n_muestra", type=int, default=500)
++    ap.add_argument(
++        "--muestras",
++        nargs="+",
++        default=["muestras/final_publicado", "muestras/fuga_s_rel_3h/romantico12"],
++    )
++    args = ap.parse_args(argv)
++
++    todos = cargar(args.datos)
++    e3 = ejecutar_e3_0(todos, semilla=args.semilla, n_muestra=args.n_muestra)
++    e2 = ejecutar_e2_0(todos, args.muestras, semilla=args.semilla)
++
++    salida = {
++        "prerregistro": "ensayo/prerregistro_rfc3.md",
++        "semilla": args.semilla,
++        "E3_0": e3,
++        "E2_0": e2,
++    }
++    out_p = Path(args.out)
++    out_p.parent.mkdir(parents=True, exist_ok=True)
++    out_p.write_text(json.dumps(salida, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
++    print(json.dumps({"E3_0": e3["veredictos"], "E2_0": e2["veredictos"], "dur_s": round(e3["duracion_s"] + e2["duracion_s"], 2)}, ensure_ascii=False))
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tests/test_rfc3.py b/tests/test_rfc3.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_rfc3.py
+@@ -0,0 +1,263 @@
++"""Pruebas unitarias y de integración para RFC-FUGA-3 (fuga.ech, fuga.gim, veto SMC y ensayo)."""
++from __future__ import annotations
++
++import importlib.util
++from pathlib import Path
++
++import mido
++import numpy as np
++
++from fuga.ech import (
++    ajustar_referencia,
++    bootstrap_delta_auc,
++    compresibilidad_global,
++    costes_horizontes,
++    destruir,
++    espectro_ech,
++    extraer_vistas,
++    mmd2_rbf,
++    perfil_lags_ssm,
++    puntaje_anomalia,
++    transformar_invariante,
++)
++from fuga.gim import (
++    agrupar_duplicados,
++    auditar_memorizacion,
++    coincidencia_maxima,
++    construir_indice,
++    secuencia_invariante,
++    veto_gim_smc,
++)
++from fuga.model import ConfigModelo, Transformer
++from fuga.smc import generar_smc
++from fuga.tokenizer import Decodificador, Vocab, compases_de
++
++
++def _pieza_periodica(semilla: int = 0, compases: int = 24, tempo: float = 120.0) -> dict:
++    notas = []
++    motivo = [(0, 6, 60, 0), (6, 6, 64, 0), (12, 12, 67, 0), (24, 6, 65, 0), (30, 6, 64, 0), (36, 12, 62, 0)]
++    bajo = [(0, 24, 48, 1), (24, 24, 55, 1)]
++    desp_ciclo = (0, 2, 4, 0)
++    for b in range(compases):
++        d = desp_ciclo[(b // 2 + semilla) % 4]
++        for on, dur, p, v in motivo + bajo:
++            notas.append((b * 48 + on, dur, p + d, v))
++    return {
++        "id": f"orig_{semilla}#0",
++        "tpq": 12,
++        "tempo": tempo,
++        "compases": [b * 48 for b in range(compases)],
++        "notas": notas,
++    }
++
++
++def _cargar_ensayo():
++    ruta = Path(__file__).resolve().parents[1] / "scripts" / "ensayo_rfc3.py"
++    spec = importlib.util.spec_from_file_location("ensayo_rfc3", ruta)
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    return mod
++
++
++def test_costes_horizontes_monotonia():
++    p = _pieza_periodica(compases=24)
++    va, vb, vh = extraer_vistas(p)
++    for seq in (va, vb, vh):
++        c = costes_horizontes(seq)
++        assert len(c) == 8
++        assert all(c[i] >= c[i + 1] - 1e-12 for i in range(len(c) - 1))
++        assert c[0] > c[-1]
++
++
++def test_invariancias_vistas_t1_t2_t3_t5_t6():
++    p = _pieza_periodica(compases=24)
++    va0, vb0, vh0 = extraer_vistas(p)
++    for t in ("T1", "T2", "T3", "T6"):
++        pt = transformar_invariante(p, t, semilla=7)
++        vat, vbt, vht = extraer_vistas(pt)
++        assert (vat, vbt, vht) == (va0, vb0, vh0), f"falló invariancia exacta en {t}"
++
++    # T5 introduce microtiempo continuo ±10 ms; el espectro y vistas deben permanecer casi idénticos
++    p5 = transformar_invariante(p, "T5", semilla=11)
++    va5, vb5, vh5 = extraer_vistas(p5)
++    assert va5 == va0
++    assert vb5 == vb0
++    assert sum(1 for a, b in zip(vh0, vh5, strict=True) if a == b) >= 0.9 * len(vh0)
++
++
++def test_destructores_d1_a_d7_y_punto_ciego_ssm():
++    p_a = _pieza_periodica(semilla=0, compases=24)
++    p_b = _pieza_periodica(semilla=3, compases=24)
++    ech_orig = espectro_ech(p_a)
++    c64_orig = compresibilidad_global(p_a)
++    assert len(ech_orig) == 24 and len(c64_orig) == 3
++
++    for d in ("D1", "D2", "D3", "D4", "D5", "D6", "D7"):
++        pd = destruir(p_a, d, semilla=5, pareja=p_b)
++        assert pd["id"].endswith(f"::{d}")
++        assert len(pd["notas"]) > 0
++
++    # D7 (repetición degenerada de 4 compases) colapsa C(∞) por debajo de la pieza real mientras infla SSM-lag
++    p_d7 = destruir(p_a, "D7", semilla=5)
++    ech_d7 = espectro_ech(p_d7)
++    ssm_orig = perfil_lags_ssm(p_a)
++    ssm_d7 = perfil_lags_ssm(p_d7)
++    assert ech_d7[7] < ech_orig[7]
++    assert ssm_d7[2] >= ssm_orig[2]  # lag=4 es 1.0 en repetición periódica de 4 compases
++
++
++def test_estadisticos_mmd2_knn_y_bootstrap():
++    ref = np.vstack([espectro_ech(_pieza_periodica(semilla=i, compases=24)) for i in range(12)])
++    aj = ajustar_referencia(ref, k=3)
++    igual = np.vstack([espectro_ech(transformar_invariante(_pieza_periodica(semilla=i, compases=24), "T1", i)) for i in range(6)])
++    destr = np.vstack([espectro_ech(destruir(_pieza_periodica(semilla=i, compases=24), "D1", i)) for i in range(6)])
++
++    s_ig = puntaje_anomalia(igual, aj, k=3)
++    s_de = puntaje_anomalia(destr, aj, k=3)
++    assert s_de.mean() > s_ig.mean()
++
++    mmd_ig, p_ig = mmd2_rbf(ref[:6], igual, ajuste=aj, n_perm=50, semilla=1)
++    mmd_de, p_de = mmd2_rbf(ref[:6], destr, ajuste=aj, n_perm=50, semilla=1)
++    assert mmd_de > mmd_ig
++    assert p_ig is not None and p_de is not None and p_de < p_ig
++
++    boot = bootstrap_delta_auc(
++        [0.1] * 8,
++        [0.9] * 8,
++        [0.5, 0.6, 0.5, 0.6, 0.5, 0.6, 0.5, 0.6],
++        [0.3, 0.4, 0.3, 0.4, 0.3, 0.4, 0.3, 0.4],
++        n_boot=200,
++    )
++    assert boot["delta_auc"] > 0.5 and boot["ic95"][0] > 0.3
++
++
++def test_gim_coincidencia_bajo_transposicion_y_tempo():
++    base = _pieza_periodica(semilla=1, compases=16, tempo=110.0)
++    otra = _pieza_periodica(semilla=9, compases=16, tempo=95.0)
++    otra["notas"] = [(o, d, p + (i % 7), v) for i, (o, d, p, v) in enumerate(otra["notas"])]
++    indice = construir_indice([base, otra], k_gram=4)
++
++    copia = {
++        **base,
++        "id": "copia_transpuesta#0",
++        "tempo": 148.5,
++        "notas": [(o, d, p + 5, v) for o, d, p, v in base["notas"]],
++    }
++    res = coincidencia_maxima(copia, indice)
++    assert res["longitud_max"] >= 12
++    assert res["origen_match"] == "orig_1"
++    assert res["df_origen_match"] >= 1
++
++
++def test_gim_agrupar_duplicados_invariante_vs_crudo():
++    p1 = _pieza_periodica(semilla=2, compases=12, tempo=100.0)
++    p2 = {
++        **p1,
++        "id": "orig_2#transp",
++        "tempo": 135.0,
++        "notas": [(o, d, p + 7, v) for o, d, p, v in p1["notas"]],
++    }
++    p3 = _pieza_periodica(semilla=4, compases=12, tempo=100.0)
++    p3["notas"] = [(o, d, 40 + ((i * 5) % 29), v) for i, (o, d, _, v) in enumerate(p3["notas"])]
++
++    inv = agrupar_duplicados([p1, p2, p3], h=8, umbral_jaccard=0.5, modo="invariante")
++    crudo = agrupar_duplicados([p1, p2, p3], h=8, umbral_jaccard=0.5, modo="crudo")
++    assert inv["n_clusters_multi"] == 1
++    assert inv["clusters"][0] == ["orig_2#0", "orig_2#transp"]
++    assert crudo["n_clusters_multi"] == 0
++
++
++def test_gim_auditoria_nulo_humano_y_err():
++    corpus = [_pieza_periodica(semilla=i, compases=16) for i in range(4)]
++    indice = construir_indice(corpus, k_gram=4)
++    nulo = []
++    for k in range(4):
++        p = _pieza_periodica(semilla=10 + k, compases=16)
++        p["id"] = f"humano_{k}#0"
++        p["notas"] = [(o, d, 45 + ((i * 7 + k * 3) % 24), v) for i, (o, d, _, v) in enumerate(p["notas"])]
++        nulo.append(p)
++    muestras = [
++        {**corpus[0], "id": "copia_gen", "notas": [(o, d, p + 3, v) for o, d, p, v in corpus[0]["notas"]]},
++        nulo[0],
++    ]
++    aud = auditar_memorizacion(muestras, indice, humano_nulo=nulo, umbrales=(6, 8, 10, 12))
++    assert aud["h_star"] in (6, 8, 10, 12)
++    assert len(aud["alertas"]) >= 1
++    assert any(a["id"] == "copia_gen" for a in aud["alertas"])
++
++
++def test_veto_gim_smc_integracion_y_midi(tmp_path):
++    voc = Vocab(["camara"])
++    cfg = ConfigModelo(vocab=len(voc), d=32, capas=1, cabezas=2, cabezas_kv=1, ffn=64, ctx=256)
++    modelo = Transformer(cfg)
++    corpus = [_pieza_periodica(semilla=i, compases=8) for i in range(3)]
++    indice = construir_indice(corpus, k_gram=4)
++    veto = veto_gim_smc(indice, voc, h=8)
++
++    res_smc = generar_smc(
++        modelo,
++        voc,
++        eco=False,
++        max_compases=4,
++        particulas=2,
++        temperatura=1.0,
++        semilla=123,
++        max_tokens=160,
++        restriccion=veto,
++    )
++    assert res_smc.particulas_vivas >= 1
++    assert len(res_smc.dec.segs) >= 1
++    assert isinstance(res_smc.dec.notas(), list)
++
++    # Comprobar enmascaramiento activo en veto_gim_smc sobre 8-grama transpuesto (+3 st) y fallback seguro
++    p_mem = {
++        "id": "mem#0",
++        "tpq": 12,
++        "tempo": 120.0,
++        "compases": [0, 48, 96],
++        "notas": [
++            (i * 12, 12, pitch, 0)
++            for i, pitch in enumerate((60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79))
++        ],
++    }
++    idx_mem = construir_indice([p_mem], k_gram=4)
++    veto_mem = veto_gim_smc(idx_mem, voc, h=8)
++
++    dec_mem = Decodificador(voc, eco=False)
++    tokens_prefijo = [
++        "<bos>", "STY_camara", "KEY_0_major", "TEMPO_8",
++        "BAR", "BL_48", "PART_0",
++        "POS_0", "PITCH_63", "DUR_3",
++        "POS_12", "PITCH_65", "DUR_3",
++        "POS_24", "PITCH_67", "DUR_3",
++        "POS_36", "PITCH_68", "DUR_3",
++        "BAR", "BL_48", "PART_0",
++        "POS_0", "PITCH_70", "DUR_3",
++        "POS_12", "PITCH_72", "DUR_3",
++        "POS_24", "PITCH_74", "DUR_3",
++        "POS_36", "PITCH_75", "DUR_3",
++        "BAR", "BL_48", "PART_0", "POS_0",
++    ]
++    for s_tok in tokens_prefijo:
++        dec_mem.paso(voc[s_tok])
++    assert dec_mem.fase == "pos"
++    assert veto_mem(dec_mem, [voc["PITCH_77"], voc["PITCH_61"]]) == [voc["PITCH_61"]]
++    assert veto_mem(dec_mem, [voc["PITCH_77"], voc["PITCH_77"]]) == [voc["PITCH_77"], voc["PITCH_77"]]
++
++    # Verificar ronda completa desde archivo MIDI vía scripts/ensayo_rfc3.py
++    mid = mido.MidiFile(ticks_per_beat=480)
++    tr = mido.MidiTrack()
++    mid.tracks.append(tr)
++    tr.append(mido.MetaMessage("set_tempo", tempo=500000, time=0))
++    for _ in range(12):
++        for p in (60, 62, 64, 67):
++            tr.append(mido.Message("note_on", note=p, velocity=80, time=0))
++            tr.append(mido.Message("note_off", note=p, velocity=0, time=240))
++    ruta_mid = tmp_path / "prueba.mid"
++    mid.save(ruta_mid)
++
++    ens = _cargar_ensayo()
++    pieza_mid = ens.cargar_midi_como_pieza(ruta_mid)
++    assert len(pieza_mid["notas"]) == 48
++    assert len(compases_de(pieza_mid)[0]) >= 4
++    assert len(secuencia_invariante(pieza_mid)) >= 40

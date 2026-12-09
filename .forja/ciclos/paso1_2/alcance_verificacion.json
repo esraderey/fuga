@@ -1,0 +1,37 @@
+{
+  "archivos": {
+    "README.md": "propio_en_alcance",
+    "fuga/interprete.py": "propio_en_alcance",
+    "fuga/model.py": "propio_en_alcance",
+    "fuga/render.py": "propio_en_alcance",
+    "fuga/sample.py": "propio_en_alcance",
+    "fuga/smc.py": "propio_en_alcance",
+    "fuga/train.py": "propio_en_alcance",
+    "scripts/exportar_hf.py": "propio_en_alcance",
+    "tests/test_paso1_2.py": "propio_en_alcance"
+  },
+  "argv": [
+    "verificar",
+    "--repo",
+    "d:\\fuga"
+  ],
+  "cambios_propios": [
+    "README.md",
+    "fuga/interprete.py",
+    "fuga/model.py",
+    "fuga/render.py",
+    "fuga/sample.py",
+    "fuga/smc.py",
+    "fuga/train.py",
+    "scripts/exportar_hf.py",
+    "tests/test_paso1_2.py"
+  ],
+  "cwd": "D:\\fuga",
+  "declarados_sin_cambio": [],
+  "enmiendas": [],
+  "hallazgos": [],
+  "huella_arbol": "abcba98b93e95bbc9806",
+  "no_declarados": [],
+  "schema_version": 2,
+  "violaciones": 0
+}

@@ -1,0 +1,32 @@
+[
+  {
+    "nombre": "exportar-hf-torch-21",
+    "archivo": "scripts/exportar_hf.py",
+    "buscar": "torch>=2.4\\n",
+    "reemplazar": "torch>=2.1\\n"
+  },
+  {
+    "nombre": "train-zspace-sin-mejor",
+    "archivo": "fuga/train.py",
+    "buscar": "if almacen is not None and (paso % a.guardar_cada == 0 or (a.zspace_mejor and nuevo_mejor)):",
+    "reemplazar": "if almacen is not None and paso % a.guardar_cada == 0:"
+  },
+  {
+    "nombre": "model-prefill-tril-cero",
+    "archivo": "fuga/model.py",
+    "buscar": "mascara = torch.ones((T, S), dtype=torch.bool, device=q.device).tril(S - T)",
+    "reemplazar": "mascara = torch.ones((T, S), dtype=torch.bool, device=q.device).tril(0)"
+  },
+  {
+    "nombre": "render-fluidsynth-sin-normalizar",
+    "archivo": "fuga/render.py",
+    "buscar": "if normalizar > 0:",
+    "reemplazar": "if False and normalizar > 0:"
+  },
+  {
+    "nombre": "smc-sin-log-z",
+    "archivo": "fuga/smc.py",
+    "buscar": "p.logw += math.log(z_t)",
+    "reemplazar": "p.logw += 0.0"
+  }
+]

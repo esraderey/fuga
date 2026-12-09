@@ -1,0 +1,11 @@
+{
+  "README.md": "eac4bd9664f50dc5a7bde3b8950a8992c1aed02b38866236b4fa7d23c886040b",
+  "ensayo/prerregistro_rfc3.md": "c39ae90573ab97aec586a2dd25a91d5417eab658854bb7703e16cb2bb4414053",
+  "ensayo/rfc3_informe.md": "f371e804239c91d9c9a551c5c3ffeb1447224400fe694ce7f6a9bde8e9fd5c93",
+  "ensayo/rfc3_resultados.json": "2db788e7430fbcf3371b017b9f3934349b1aea4a3a60fbeb154cc5b75dc3e46e",
+  "fuga/ech.py": "aa8a8cb6ab5d22121dc1e98868126dd1cc365fd65ab309e86e56850d1d1c0f93",
+  "fuga/gim.py": "4cd2288adf9b46478a19dff2b2aebd5c38fff9b657e9c0ebc6af86d326b998e6",
+  "rfc/RFC-FUGA-3.md": "172b2d99be32ede670066a565e89ceee979309e4bab3d102e5bbb2c15b9d8e66",
+  "scripts/ensayo_rfc3.py": "0fcb261c88b990fc66b2e1d6cb9d69b3cf16dd4443e75950ec5e835acc1511e1",
+  "tests/test_rfc3.py": "f551e881ec46c30013166966e5f66a79acedc0015272b9dc347e2e66bbadb34d"
+}

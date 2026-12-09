@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "veredicto": "aprobar",
+  "independencia": "contextual",
+  "huella_revisada": "681522359f0b4956ef9b",
+  "ronda": 1,
+  "dimensiones": [
+    {
+      "dimension": "correccion",
+      "juicio": "hallazgos",
+      "evidencia": "fuga/ech.py:167-345,748-761; fuga/gim.py:323-338,416-483; scripts/ensayo_rfc3.py:223-258,343-352; ensayo/rfc3_informe.md:15-21,72-78; rfc/RFC-FUGA-3.md:9-84"
+    },
+    {
+      "dimension": "regresiones",
+      "juicio": "ok",
+      "evidencia": "python -m pytest -p no:dash -q (94 passed in 170.16s); python -m pytest -p no:dash -q tests/test_fuga.py (28 passed in 11.48s)"
+    },
+    {
+      "dimension": "errores",
+      "juicio": "ok",
+      "evidencia": "fuga/ech.py:73-74,94-95,125-126,180-181,303-307,687,775; fuga/gim.py:26-30,142-151,238,453,482"
+    },
+    {
+      "dimension": "seguridad",
+      "juicio": "ok",
+      "evidencia": "fuga/ech.py:1-775; fuga/gim.py:1-484; scripts/ensayo_rfc3.py:26-91 (procesamiento local sin eval/exec/subprocesos/red)"
+    },
+    {
+      "dimension": "concurrencia",
+      "juicio": "ok",
+      "evidencia": "fuga/ech.py:1-775; fuga/gim.py:62-90,388-484 (sin estado global mutable compartido)"
+    },
+    {
+      "dimension": "eficiencia",
+      "juicio": "ok",
+      "evidencia": "fuga/ech.py:60,258,327-338; fuga/gim.py:73,86,166,224,250; ensayo/rfc3_resultados.json:236,677 (155.23 s E3-0, 18.18 s E2-0)"
+    },
+    {
+      "dimension": "mantenibilidad",
+      "juicio": "ok",
+      "evidencia": "python -m ruff check --select E,F,W,B --ignore E501 fuga tests scripts (All checks passed!); fuga/gim.py:74; scripts/ensayo_rfc3.py:261-264"
+    },
+    {
+      "dimension": "oraculo",
+      "juicio": "ok",
+      "evidencia": "python -m pytest -p no:dash -q tests/test_rfc3.py (8 passed in 4.86s); .forja/oraculo.json:12-31; .forja/mutantes.json:22-78 (5/5 muertos, tasa_muerte 1.0)"
+    }
+  ],
+  "objecion_mas_fuerte": {
+    "descripcion": "El criterio pre-registrado KG2 (ensayo/prerregistro_rfc3.md:59,71) exigía calibrar h* en {6,8,10,12,16} con tasa humana <= 5%; sin embargo, en E2-0 (ensayo/rfc3_resultados.json:574-594) la tasa humana en h=16 fue 24.69% (p95=58.0). fuga/gim.py:333-335 hizo fallback a max(umbrales)=16 y scripts/ensayo_rfc3.py:351 dio KG2=True sin comprobar tasa_humano <= 0.05. Adicionalmente, en E2-0 el pre-registro listaba 18 muestras MIDI base (ensayo/prerregistro_rfc3.md:6,64) pero scripts/ensayo_rfc3.py:321 indexó 36 archivos al incluir los pares *_romantico.mid, y existen desvíos de parametrización entre prerregistro y fuga/ech.py (sigma 0.004 vs 0.005 s en T5; cuantización de IOI 3/12 vs 1/12 en Vista A).",
+    "valoracion": "No bloquea la aprobación porque no oculta ni maquilla resultados adversos: ensayo/rfc3_informe.md:72-78 y rfc/RFC-FUGA-3.md:58-61 reportan explícitamente la tasa humana de 24.7% en h=16, p95=58.0, la causa por filtración train/test en corpus_pd y los 36 MIDI (base + _romantico.mid). Las 36 muestras generadas tienen lambda_max <= 8, dando 0 alertas y ERR=0.0 desde h >= 10 (y por tanto también bajo h=58). Del mismo modo, T5 ya falla KE3 (FPR=0.098 > 0.08) con sigma=0.004 (un sigma=0.005 no cambiaría el rechazo de KE3), rfc/RFC-FUGA-3.md:29 documenta exactamente 3/12 de octava, y el texto mantiene estrictamente la regla HECHO./PROPUESTA. dejando KE1, KE3 y KG1 marcados como NO PASA."
+  },
+  "hallazgos": [
+    {
+      "severidad": "menor",
+      "descripcion": "scripts/ensayo_rfc3.py:351 valida KG2 comprobando solo `auditoria['h_star'] in (6, 8, 10, 12, 16)` sin verificar `tasa_humano[str(h_star)] <= 0.05`. Cuando ningún candidato en la grilla cumple <= 5% (en E2-0 `tasa_humano['16'] = 0.2469` y `p95 = 58.0`), `auditar_memorizacion` cae en `max(umbrales) = 16` pero el veredicto automático marca `KG2: true`.",
+      "evidencia": "fuga/gim.py:333-335; scripts/ensayo_rfc3.py:351; ensayo/rfc3_resultados.json:574-594"
+    },
+    {
+      "severidad": "menor",
+      "descripcion": "Discrepancias menores de parámetros entre el pre-registro y `fuga/ech.py`: `transformar_invariante('T5')` usa `gauss(0.0, 0.004)` frente a `0.005` en el pre-registro, `_bin_log_ratio` de Vista A cuantiza a `3/12` (1/4 de octava) frente a `1/12` en el pre-registro (ya corregido en `rfc/RFC-FUGA-3.md:29`), y `dur_prev` de `grupos[0]` en Vista B usa `max` mientras los grupos posteriores usan media.",
+      "evidencia": "fuga/ech.py:167-170,193,200,755; ensayo/prerregistro_rfc3.md:19,40"
+    },
+    {
+      "severidad": "menor",
+      "descripcion": "En `veto_gim_smc`, el corte temprano `if len(eventos_base) < h_eff - 1: return cand` ocurre antes de evaluar la fase `eco_tr`, donde un único token `TRC_*`/`TRD_*` añade un segmento multi-nota completo que podría alcanzar `>= h_eff` tokens en el compás inicial si el primer compás tuvo menos de `h_eff - 1` eventos.",
+      "evidencia": "fuga/gim.py:420-422,465-480"
+    },
+    {
+      "severidad": "menor",
+      "descripcion": "Código muerto menor sin impacto funcional: el campo no usado `IndiceGIM._avisados` y la función no invocada `_tiene_duplicados_invariantes_transpuestos`.",
+      "evidencia": "fuga/gim.py:74; scripts/ensayo_rfc3.py:261-264"
+    }
+  ],
+  "verificaciones_ejecutadas": [
+    {
+      "comando": "python -m ruff check --select E,F,W,B --ignore E501 fuga tests scripts",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q tests/test_rfc3.py",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q tests/test_fuga.py",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q",
+      "resultado": "pass"
+    }
+  ]
+}

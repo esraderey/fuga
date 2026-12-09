@@ -1,0 +1,22 @@
+{
+  "archivado_utc": "2026-12-08T14:49:17Z",
+  "archivos": {
+    "alcance.json": "1233c3f994bc9df1611c13ac085e551a8944d3e895a9863544034cfeedd84631",
+    "alcance_verificacion.json": "457d5f6e1eaa65581e23598a2f551503ccd649305bd79ca0bf0e9adb02db3796",
+    "cierre.json": "b5debd283e7335252ebbd7c23fb1da40311219b5e70742076e65f46b3b9906e5",
+    "gates/baseline.json": "199c820ad9d8df3dd290948c0fc9373459b0d16b306309f71eddec8685bd4496",
+    "gates/comparacion.json": "85bf198ce1c80f9c14ca0b7db17a38dd588cf5327ae433865c8809a5eda2d256",
+    "gates/final.json": "dfe400845e5bd1134e24e6e19f18142fef6898590460f19502e6493c9bea2de3",
+    "gates/final_2026-10-24.json": "87671369fd93ef795cbe52daea0dc43236cbea901d3bbcd1428cace78f1c3e35",
+    "gates/fuga_s_3h.json": "8c0eec4431e42d892b524d2a20ccd6d64536d707d97eeccaae578919a1b90227",
+    "gates/mztrain.json": "8aa6876868bd9fdaaa801e30720a9b1aae10a9debd38f1bce26bc467299d52c7",
+    "gates/paso1_2.json": "36fd3453f9436b5895fe0ac2018c352336e4f6c8e5e581cd26c020526ed6f903",
+    "gates/runpod_final.json": "b40ec8db7951284b24e0f48b6203fe2c6f21da69bb65b329ca83c76fad7fb782",
+    "gates/runpod_lanzador.json": "00b89596c8d8a30096908eeb87ed0920e27752a1eea8b1ac5d37c4367f8ec83d",
+    "gates/zspace_hf.json": "5e804c07da0f6290f1d9ec5c7fdd70579690aa9cf32854dba204fa5c150007f6",
+    "mutantes_interprete.json": "66d9399a857ecda232dc5df364be94c97928b9ec840606b4594f38b3bff3715a",
+    "oraculo.json": "ac539792663c2b7bcc8771e90ca1ee42afce40212a38ae48a15513915d1bb791",
+    "revisor_g4_interprete.json": "9c7650edd061ad8942c5ac64a6fd4bb2cbdb2f2bab0aa265fc8431624e9bccb1"
+  },
+  "ciclo": "ciclo-20261208T144917Z"
+}

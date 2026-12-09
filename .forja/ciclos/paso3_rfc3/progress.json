@@ -1,0 +1,21 @@
+{
+  "allowed_paths": [],
+  "baseline": [],
+  "ciclo": "paso3_rfc3",
+  "criteria": [],
+  "decisions": [],
+  "en_vuelo": [],
+  "last_updated_utc": "2026-12-08T15:27:09Z",
+  "next_step": "Explorar y registrar el baseline.",
+  "preexisting_changes": [],
+  "risk": "R2",
+  "schema_version": 1,
+  "sellos": [
+    {
+      "archivo": "ensayo/prerregistro_rfc3.md",
+      "sha256": "c39ae90573ab97aec586a2dd25a91d5417eab658854bb7703e16cb2bb4414053",
+      "utc": "2026-12-08T14:55:55Z"
+    }
+  ],
+  "task": "Paso 3: RFC-FUGA-3, fuga/ech.py (ECH y escalera metamorfica con D7), fuga/gim.py (auditoria invariante y veto SMC) y ensayo CPU"
+}

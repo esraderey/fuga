@@ -1,0 +1,29 @@
+{
+  "archivado_utc": "2026-12-08T16:30:59Z",
+  "archivos": {
+    "alcance.json": "35d1a129a87874ea1aa063439206ceaa2abbe3db16343319acc4adbff1998c35",
+    "alcance_verificacion.json": "bfc5e2f127af20703341054ad12a57c311b180909f167e6a64176c42a2fbb535",
+    "cambio.patch": "007872c018f7923213c832c8d554dd9041d9656ab030cec706eddb02d6476c97",
+    "cierre.json": "737f42030bfdd08831130d6dea0c75e2b71a7d1b7c62cc97a6360ad74c2c5b7c",
+    "congelado.json": "96aaa3549967e818bfc3d85c825d4cebd3b401d553e85afced9038cb578ed0b3",
+    "espec_mutantes.json": "8e60d7e48cfb311ffd07d5284f8825564e4b077d021210fd86063d293941c9e7",
+    "gates/baseline.json": "db69bc119c9cfdb9c8fc16a9c73a3a5b7dc9d61ebffeb52395247e185ac933f9",
+    "gates/comparacion.json": "63ccba2ee30516ab5207ee4b2dc997e509e50ba8bcfb99d852d37f69478ece00",
+    "gates/final.json": "79eac9918140b5c020a24ba0eac117d1fde15e3670eb54a005a28af09fea62ec",
+    "gates/salidas/baseline.G0.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "gates/salidas/baseline.G1.txt": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+    "gates/salidas/baseline.G3.cadena.txt": "079474b2f7dbe4e3c9244063ee46770131e3571af2d9f56a699443d14e9e18c3",
+    "gates/salidas/baseline.G3.rapidos.txt": "a1769664a291285d5634b4c7c5d6e295069c2cbe64a7aa61fe05d411bc3a66c2",
+    "gates/salidas/final.G0.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "gates/salidas/final.G1.txt": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+    "gates/salidas/final.G3.cadena.txt": "4f016c3e2c06a3292818e8a9fb3e3ea6beff55dc5bd2d512fd98ebc0b890a652",
+    "gates/salidas/final.G3.rapidos.txt": "e2b374446ccaaa585352e960b0d8e10bb737e7661b7299448856baae9753cfdc",
+    "huellas/5be71f0b67c24bac4845.json": "50a348e50d59cf496ddc2cffc1a8b848a9a771b18893c65e8c8c9c860405948e",
+    "huellas/681522359f0b4956ef9b.json": "d6782a2b0efaa9c2bc6b3d9eba888ec253ff193ae3a3c006895d485e8bdd9875",
+    "mutantes.json": "08a03c10acafa0f58db0ec37d739e09a702fed41e3f75a7c3e71d35fc56a44b0",
+    "oraculo.json": "0189a9592f888e521afee3f8cb9ac1c422451f2b4db985cb35f4bec36049cd40",
+    "progress.json": "39f156f1fc68aedfedc4bd5c0f38b5a7bbb0490fa60112a0b3ab6095c1d0214c",
+    "revisor_r1.json": "a53f40e260f3a894382de19cbb0fdfa13c9c35143611f9bf3ef097dec1d2dab7"
+  },
+  "ciclo": "paso3_rfc3"
+}
