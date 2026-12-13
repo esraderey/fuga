@@ -1,0 +1,30 @@
+{
+  "archivado_utc": "2026-12-13T23:09:45Z",
+  "archivos": {
+    "alcance.json": "7b1e66f649b9e5b1603ef9431d70c05769b7bb427a6459307a4dd62f4f829b08",
+    "alcance_verificacion.json": "976913f9c7e78291dc34353e8b276342d4210478e96bd1582cc8648230baa6e2",
+    "cambio.patch": "83876a49759a0dc1fb4f651188ae7b3a72c4c158ba47ac0d0c8686d1af17d3d4",
+    "cierre.json": "93acf7ef1478f6cf5402155694ae44000558867c7d180f858752fe9c192c1b9f",
+    "congelado.json": "04b056eec6b32691bc68bf003ddba713c97bf065eab583e1bb274109262da976",
+    "espec_mutantes.json": "ac3819c803a0f96f92785398453f5b103a0432e77506487b82c6ee8e808bba52",
+    "gates/baseline.json": "417200ff0b66a97a9943e3ea34863491d3e1578a1338cb0d95639f7fb7eaead0",
+    "gates/comparacion.json": "205f99bc98697a72bee405ca697d772f97b3bea32d9e876457ce7c96824b9d44",
+    "gates/final.json": "b01e6c5e732fd946e528a13d3551b04738b297f9d15a8ac7bb1b4280fe2164f2",
+    "gates/salidas/baseline.G0.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "gates/salidas/baseline.G1.txt": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+    "gates/salidas/baseline.G3.cadena.txt": "e31e7e59f579dd97a54eb7512a29dba53c8ebcbb3b78f4b9588848d1029917ba",
+    "gates/salidas/baseline.G3.rapidos.txt": "b53a52e3e291e42f0be75d34de0cc08b405e325c97fc68f8f777d15f1452b896",
+    "gates/salidas/final.G0.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "gates/salidas/final.G1.txt": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+    "gates/salidas/final.G3.cadena.txt": "1426434b2a2e121342a7fc4bb7769a3b1bc2819e0fb634af9fc75fdcd54871b2",
+    "gates/salidas/final.G3.rapidos.txt": "a56b45c2e54bfb0370ab0885c145e3bacb5a6ef71ca390706b79c24b42f40fb5",
+    "huellas/086a72faf318f278afd0.json": "32aa0877155ed64fa629b72c3edadfe1e08c1641a0ecef432641db4be87f19f3",
+    "huellas/9ad572df20e2efc8bf87.json": "57b3a63e4f242969d6016714f4ec19aad04f93b412a75202c4840dcf0ffcafdb",
+    "huellas/b79fce02a3b4492abc8a.json": "760f51e4f73a1e7b981b74521c5c332ff5f0ce30d6879206aab0df65a785526d",
+    "mutantes.json": "18a063a22f9b516e5411c494ff5303fecb76d22f6adcfe1d764e643f0098debf",
+    "oraculo.json": "c126945f61cb3b479ad50090433ff40364bead953e38df4e96ea930b3387fd4d",
+    "progress.json": "39075d00dcf5b86422cd0ce2668bb6d1156e87f701726e04d17781042689fc81",
+    "revisor_r1.json": "db4c852a822b04e2e9a0de84c76aa129fffc2856a89f57c074bb3a9631dedc3d"
+  },
+  "ciclo": "paso4_datos_tok2"
+}

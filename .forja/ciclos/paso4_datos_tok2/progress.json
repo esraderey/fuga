@@ -1,0 +1,21 @@
+{
+  "allowed_paths": [],
+  "baseline": [],
+  "ciclo": "paso4_datos_tok2",
+  "criteria": [],
+  "decisions": [],
+  "en_vuelo": [],
+  "last_updated_utc": "2026-12-13T23:09:45Z",
+  "next_step": "Ciclo cerrado en COMPLETA y archivado",
+  "preexisting_changes": [],
+  "risk": "R2",
+  "schema_version": 1,
+  "sellos": [
+    {
+      "archivo": "ensayo/prerregistro_paso4.md",
+      "sha256": "de32a77f5a4a99b8087b0071118a69e153df7be66435e8e969201b06cb7a48dc",
+      "utc": "2026-12-13T21:59:07Z"
+    }
+  ],
+  "task": "Paso 4: ingestion PDMX/MIDI sin fugas por cluster, tokenizador v2 opt-in (PROG y KEY seccional), cubetas + compile + perdida Goldfish invariante y ensayo pre-registrado"
+}

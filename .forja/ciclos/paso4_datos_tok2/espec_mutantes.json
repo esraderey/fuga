@@ -1,0 +1,38 @@
+[
+  {
+    "nombre": "data_ignorar_cluster_id",
+    "archivo": "fuga/data.py",
+    "buscar": "clave = str(pieza[\"cluster_id\"]) if pieza.get(\"cluster_id\") else pieza[\"id\"].split(\"#\")[0]",
+    "reemplazar": "clave = pieza[\"id\"].split(\"#\")[0]"
+  },
+  {
+    "nombre": "data_cubeta_sin_tope_ctx",
+    "archivo": "fuga/data.py",
+    "buscar": "topes = sorted({min(int(b), int(ctx)) if ctx is not None else int(b) for b in cubetas if int(b) > 0})",
+    "reemplazar": "topes = sorted({int(b) for b in cubetas if int(b) > 0})"
+  },
+  {
+    "nombre": "tok_ignorar_desps_por_compas",
+    "archivo": "fuga/tokenizer.py",
+    "buscar": "desp_b = self.desps[b] if b < len(self.desps) else self.desp",
+    "reemplazar": "desp_b = self.desp"
+  },
+  {
+    "nombre": "tok_ignorar_prog_en_decodificador",
+    "archivo": "fuga/tokenizer.py",
+    "buscar": "self.programas[self.p] = int(s[5:])",
+    "reemplazar": "self.programas[self.p] = 0"
+  },
+  {
+    "nombre": "gim_goldfish_ignorar_df_max",
+    "archivo": "fuga/gim.py",
+    "buscar": "if df <= df_max and (_hash_goldfish(kappa, sal) % k) == 0:",
+    "reemplazar": "if (_hash_goldfish(kappa, sal) % k) == 0:"
+  },
+  {
+    "nombre": "gim_veto_corte_temprano_eco_tr",
+    "archivo": "fuga/gim.py",
+    "buscar": "if len(eventos_base) + len(fuente) < h_eff + 1:",
+    "reemplazar": "if len(eventos_base) < h_eff - 1:"
+  }
+]

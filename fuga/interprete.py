@@ -227,7 +227,7 @@ def main(argv=None) -> dict:
         it = interpretar(pz["notas"], inicios, largos, tempo_bpm=pz["tempo"], tpq=pz["tpq"], estilo=ESTILOS[est],
                          semilla=a.semilla)
         base = os.path.join(a.out, f"{nombre}_{est}")
-        a_midi_eventos(it.eventos, base + ".mid")
+        a_midi_eventos(it.eventos, base + ".mid", programas=pz.get("programas"))
         if a.wav:
             y = (midi_a_audio_fluidsynth(base + ".mid", a.soundfont, reverb=(est != "plano"), ejecutable=a.fluidsynth)
                  if a.soundfont else a_audio_eventos(it.eventos, semilla=a.semilla))

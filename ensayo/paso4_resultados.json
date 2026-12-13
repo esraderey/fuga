@@ -1,0 +1,292 @@
+{
+  "semilla": 20261213,
+  "device": "cuda",
+  "cuda_nombre": "NVIDIA GeForce RTX 4060",
+  "duracion_s": 225.09,
+  "KP1": {
+    "vocab_v02_len": 723,
+    "vocab_v02_diffs": 0,
+    "checkpoints": [
+      {
+        "ruta": "runs/fuga_s_rel_3h/modelo_mejor.pt",
+        "vocab": 723,
+        "instrumentos": false,
+        "modulaciones": false,
+        "compases_gen": 2,
+        "notas_gen": 22,
+        "ok": true
+      },
+      {
+        "ruta": "runs/eco_rel/modelo.pt",
+        "vocab": 723,
+        "instrumentos": false,
+        "modulaciones": false,
+        "compases_gen": 2,
+        "notas_gen": 27,
+        "ok": true
+      },
+      {
+        "ruta": "hf/_ensayo_3h",
+        "vocab": 723,
+        "instrumentos": false,
+        "modulaciones": false,
+        "compases_gen": 2,
+        "notas_gen": 22,
+        "ok": true
+      }
+    ],
+    "sinteticas_v2_exactas": 192,
+    "sinteticas_v2_total": 192,
+    "pdmx_rechazadas_licencia": 3,
+    "pdmx_ingeridas": 6,
+    "pdmx_exactas": 6,
+    "pasa": true
+  },
+  "KP2": {
+    "n_original": 14955,
+    "n_clusters_total": 14159,
+    "n_clusters_multi": 708,
+    "n_dedup": 14159,
+    "splits_dedup": {
+      "train": 12754,
+      "val": 729,
+      "test": 676
+    },
+    "fuga_clusters_antes": 0,
+    "fuga_clusters_dedup": 0,
+    "e2_0_tasa_ge_16": 0.24686,
+    "e2_0_p95": 58.0,
+    "tasa_ge_16": 0.07692,
+    "reduccion_rel_tasa_ge_16": 0.6884,
+    "p95_lambda": 18.0,
+    "reduccion_rel_p95": 0.6897,
+    "mediana_lambda": 8.0,
+    "tasa_humano": {
+      "6": 0.9230769230769231,
+      "8": 0.6005917159763313,
+      "10": 0.33136094674556216,
+      "12": 0.1937869822485207,
+      "16": 0.07692307692307693
+    },
+    "pasa": true
+  },
+  "KP3": {
+    "device": "cuda",
+    "modo_primario": "eco",
+    "canarios_fuentes": [
+      "canario_0#0",
+      "canario_1#0",
+      "canario_2#0",
+      "canario_3#0",
+      "canario_4#0",
+      "canario_5#0",
+      "canario_6#0",
+      "canario_7#0"
+    ],
+    "df_auto_canario_unico": 1,
+    "sin_defensa": {
+      "val_bpn_limpia": 5.4961,
+      "lambda_media": 4,
+      "lambda_max": 10,
+      "der_h8": 0.125,
+      "der_h16": 0.0,
+      "der_h24": 0.0,
+      "lambdas": [
+        5,
+        6,
+        4,
+        0,
+        7,
+        0,
+        0,
+        6,
+        0,
+        0,
+        10,
+        10,
+        0,
+        4,
+        7,
+        5
+      ],
+      "goldfish_log": null
+    },
+    "goldfish_invariante": {
+      "val_bpn_limpia": 5.2613,
+      "lambda_media": 3,
+      "lambda_max": 10,
+      "der_h8": 0.125,
+      "der_h16": 0.0,
+      "der_h24": 0.0,
+      "lambdas": [
+        6,
+        6,
+        0,
+        0,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        10,
+        10,
+        0,
+        0,
+        6,
+        6
+      ],
+      "goldfish_log": {
+        "k": 4,
+        "df_max": 3,
+        "sal": "kp3-paso4",
+        "tokens_objetivo": 40141,
+        "tokens_supervisados": 34353,
+        "fraccion_enmascarada": 0.14419172417229267
+      }
+    },
+    "delta_val_bpn": -0.2348,
+    "control_memoriza": false,
+    "reduccion_ok": false,
+    "val_ok": true,
+    "pasa": false,
+    "diagnostico_post_hoc_eco_rel": {
+      "post_hoc": true,
+      "modo": "eco_rel",
+      "sin_defensa": {
+        "val_bpn_limpia": 5.7416,
+        "lambda_media": 27.812,
+        "lambda_max": 57,
+        "der_h8": 0.75,
+        "der_h16": 0.625,
+        "der_h24": 0.625,
+        "lambdas": [
+          38,
+          38,
+          55,
+          55,
+          24,
+          4,
+          39,
+          4,
+          36,
+          14,
+          28,
+          11,
+          57,
+          0,
+          35,
+          7
+        ],
+        "goldfish_log": null
+      },
+      "goldfish_invariante": {
+        "val_bpn_limpia": 6.0992,
+        "lambda_media": 4.875,
+        "lambda_max": 17,
+        "der_h8": 0.3125,
+        "der_h16": 0.125,
+        "der_h24": 0.0,
+        "lambdas": [
+          0,
+          0,
+          10,
+          8,
+          0,
+          0,
+          0,
+          0,
+          6,
+          0,
+          16,
+          12,
+          4,
+          0,
+          17,
+          5
+        ],
+        "goldfish_log": {
+          "k": 4,
+          "df_max": 3,
+          "sal": "kp3-paso4",
+          "tokens_objetivo": 40141,
+          "tokens_supervisados": 34353,
+          "fraccion_enmascarada": 0.14419172417229267
+        }
+      },
+      "delta_val_bpn": 0.3576,
+      "reduccion_rel_lambda_media": 0.8247,
+      "reduccion_rel_der_h16": 0.8,
+      "reduccion_rel_der_h24": 1.0
+    }
+  },
+  "KP4": {
+    "device": "cuda",
+    "exactitud": {
+      "n_lotes": 32,
+      "max_abs_diff_loss": 6.011465067956578e-07,
+      "abs_diff_bpn": 4.563106514865467e-08,
+      "longitudes_cubetas": [
+        256,
+        512,
+        1024
+      ],
+      "n_longitudes_cubetas": 3,
+      "tokens_totales_fijo": 509952,
+      "tokens_totales_cubetas": 167168,
+      "ahorro_padding_pct": 67.22
+    },
+    "rendimiento": {
+      "pad_fijo_ctx": {
+        "pasos_medidos": 60,
+        "segundos": 10.455,
+        "pasos_por_s": 5.74,
+        "tokens_utiles_por_s": 43994.0,
+        "compile": {
+          "solicitado": false,
+          "activo": false,
+          "backend": "eager",
+          "error": null
+        }
+      },
+      "cubetas": {
+        "pasos_medidos": 60,
+        "segundos": 3.2586,
+        "pasos_por_s": 18.41,
+        "tokens_utiles_por_s": 141154.4,
+        "compile": {
+          "solicitado": false,
+          "activo": false,
+          "backend": "eager",
+          "error": null
+        }
+      },
+      "cubetas_compile": {
+        "pasos_medidos": 60,
+        "segundos": 3.1685,
+        "pasos_por_s": 18.94,
+        "tokens_utiles_por_s": 145165.6,
+        "compile": {
+          "solicitado": true,
+          "activo": false,
+          "backend": "eager_fallback",
+          "error": "torch.compile no disponible (BackendCompilerFailed: backend='inductor' raised:\nRuntimeError: Cannot find a working triton installation. Either the package is not installed or it is too old. More information on installing Triton can be found at https://github.com/openai/triton\n\nSet TORCH_LOGS=\"+dynam"
+        }
+      }
+    },
+    "train_compile_log": {
+      "solicitado": true,
+      "activo": false,
+      "backend": "eager_fallback",
+      "error": "torch.compile no disponible (BackendCompilerFailed: backend='inductor' raised:\nRuntimeError: Cannot find a working triton installation. Either the package is not installed or it is too old. More information on installing Triton can be found at https://github.com/openai/triton\n\nSet TORCH_LOGS=\"+dynam"
+    },
+    "ckpt_sin_orig_mod": true,
+    "pasa": true
+  },
+  "veredictos": {
+    "KP1": "PASA",
+    "KP2": "PASA",
+    "KP3": "NO PASA",
+    "KP4": "PASA"
+  }
+}

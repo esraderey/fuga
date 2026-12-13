@@ -11,6 +11,7 @@ from __future__ import annotations
 import bisect
 import math
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 MAX_POS = 192          # ticks dentro de un compás (16 negras a 12 tpq)
@@ -40,7 +41,7 @@ def tempo_de_bin(b: int) -> float:
 
 
 class Vocab:
-    def __init__(self, estilos: list[str]):
+    def __init__(self, estilos: list[str], instrumentos: bool = False, modulaciones: bool = False):
         t = ["<pad>", "<bos>", "<eos>", "BAR", "ECO", "ECOR"]
         t += [f"STY_{e}" for e in estilos]
         t += [f"KEY_{k}_{m}" for m in ("major", "minor") for k in range(12)]
@@ -54,9 +55,13 @@ class Vocab:
         t += [f"FROM_{i}" for i in range(MAX_PARTES)]
         t += [f"TRC_{i}" for i in range(-12, 13)]
         t += [f"TRD_{i}" for i in range(-7, 8)]
+        if instrumentos:
+            t += [f"PROG_{i}" for i in range(128)]
         self.itos = t
         self.stoi = {s: i for i, s in enumerate(t)}
         self.estilos = estilos
+        self.instrumentos = bool(instrumentos)
+        self.modulaciones = bool(modulaciones)
 
     def __len__(self):
         return len(self.itos)
@@ -143,11 +148,51 @@ def desplazamiento_tonica(tonica: int) -> int:
     return tonica if tonica <= 5 else tonica - 12
 
 
-def segmentar(pieza: dict, t: int = 0, relativo: bool = False):
+def programas_de(programas) -> dict[int, int]:
+    """Normaliza programas GM por parte (0..127); ignora valores negativos (p. ej. percusión -1)."""
+    if not programas:
+        return {}
+    pares = programas.items() if isinstance(programas, dict) else enumerate(programas)
+    out: dict[int, int] = {}
+    for p, prog in pares:
+        pi = int(p)
+        vi = int(prog)
+        if 0 <= pi < MAX_PARTES and vi >= 0:
+            out[pi] = min(127, vi)
+    return out
+
+
+def marcos_de(pieza: dict, ini: Sequence[int], t: int = 0, modulaciones: bool = False) -> list[tuple[int, str]]:
+    """Marco tonal `(tonica, modo)` activo en cada compás de `ini`."""
+    modo0 = pieza["modo"] if pieza.get("modo") in ("major", "minor") else "major"
+    ton0 = (int(pieza["tonica"]) + t) % 12
+    mods = pieza.get("modulaciones") if modulaciones else None
+    if not mods:
+        return [(ton0, modo0)] * len(ini)
+    cambios = sorted(
+        (int(tk), (int(ton) + t) % 12, str(mod))
+        for tk, ton, mod in mods
+        if str(mod) in ("major", "minor")
+    )
+    if not cambios:
+        return [(ton0, modo0)] * len(ini)
+    out: list[tuple[int, str]] = []
+    idx = 0
+    cur = (ton0, modo0)
+    for tick_b in ini:
+        while idx < len(cambios) and cambios[idx][0] <= tick_b:
+            cur = (cambios[idx][1], cambios[idx][2])
+            idx += 1
+        out.append(cur)
+    return out
+
+
+def segmentar(pieza: dict, t: int = 0, relativo: bool = False, modulaciones: bool = False):
     """Devuelve (largos, segs) con segs[b][p] = [(pos, pitch, dur_cuantizada)] ordenado.
 
     relativo=True: alturas relativas a la tónica (pitch − desplazamiento), sin pérdida."""
     ini, largos = compases_de(pieza)
+    marcos = marcos_de(pieza, ini, t=t, modulaciones=modulaciones)
     segs = [dict() for _ in ini]
     fuera = 0
     for on, dur, pitch, parte in pieza["notas"]:
@@ -157,8 +202,10 @@ def segmentar(pieza: dict, t: int = 0, relativo: bool = False):
         pos = on - ini[b]
         if pos >= largos[b]:
             continue
-        q = pitch + t - (desplazamiento_tonica((pieza["tonica"] + t) % 12) if relativo else 0)
-        if 0 <= q <= 127:
+        p_abs = pitch + t
+        desp = desplazamiento_tonica(marcos[b][0]) if relativo else 0
+        q = p_abs - desp
+        if 0 <= p_abs <= 127 and 0 <= q <= 127:
             segs[b].setdefault(parte, []).append((pos, q, DUR_BINS[bin_dur(dur)]))
         else:
             fuera += 1
@@ -196,6 +243,22 @@ def literal(voc: Vocab, seg) -> list[int]:
     return out
 
 
+def _literal_con_mascara(voc: Vocab, seg, b: int, ataques_sin_perdida: set[tuple[int, int]] | None) -> tuple[list[int], list[int]]:
+    if not ataques_sin_perdida:
+        toks = literal(voc, seg)
+        return toks, [1] * len(toks)
+    out, msk, ult = [], [], None
+    for pos, pitch, dur in seg:
+        m_nota = 0 if (b, pos) in ataques_sin_perdida else 1
+        if pos != ult:
+            out.append(voc[f"POS_{pos}"])
+            msk.append(m_nota)
+            ult = pos
+        out += [voc[f"PITCH_{pitch}"], voc[f"DUR_{bin_dur(dur)}"]]
+        msk += [m_nota, m_nota]
+    return out, msk
+
+
 def _buscar_eco(segs, b, p, tonica, modo, b0):
     """Mejor referencia para segs[b][p]: ('ECO', d, q, tipo, k) | ('ECOR', d, q) | None."""
     seg = segs[b][p]
@@ -226,17 +289,21 @@ def _buscar_eco(segs, b, p, tonica, modo, b0):
 
 def codificar(pieza: dict, voc: Vocab, t: int = 0, eco: bool = True, b0: int = 0,
               max_tokens: int | None = None, segmentado=None, b1: int | None = None,
-              relativo: bool = False, fantasma: bool = False) -> tuple[Codigo, int]:
+              relativo: bool = False, fantasma: bool = False,
+              ataques_sin_perdida: set[tuple[int, int]] | None = None) -> tuple[Codigo, int]:
     """Codifica compases [b0, b1) o hasta llenar max_tokens (cortando en límite de compás).
 
     fantasma=True: tras cada ECO/ECOR se materializa el contenido referido como tokens literales sin pérdida.
     Returns (Codigo, compás siguiente no incluido)."""
-    largos, segs = segmentado or segmentar(pieza, t, relativo)
+    largos, segs = segmentado or segmentar(pieza, t, relativo, modulaciones=voc.modulaciones)
     n_total = len(segs)
     if b1 is not None:
         segs, largos = segs[:b1], largos[:b1]
-    tonica_abs, modo = (pieza["tonica"] + t) % 12, pieza["modo"]
-    tonica = 0 if relativo else tonica_abs   # en modo relativo la escala se calcula sobre Do
+    ini_full, _ = compases_de(pieza)
+    marcos = marcos_de(pieza, ini_full, t=t, modulaciones=voc.modulaciones)
+    tonica_abs, modo = marcos[b0] if b0 < len(marcos) else ((pieza["tonica"] + t) % 12, pieza["modo"])
+    progs = programas_de(pieza.get("programas")) if voc.instrumentos else {}
+    prog_prev: dict[int, int] = {}
     c = Codigo()
     sty = f"STY_{pieza['fuente']}"
     if sty not in voc.stoi:
@@ -249,35 +316,47 @@ def codificar(pieza: dict, voc: Vocab, t: int = 0, eco: bool = True, b0: int = 0
     b = b0
     while b < len(segs):
         bi = b - b0 + 1  # compás 0 = cabecera
+        ton_b, modo_b = marcos[b] if b < len(marcos) else (tonica_abs, modo)
         tok = [voc["BAR"]]
         if largos[b] != bl_prev:
             tok.append(voc[f"BL_{largos[b]}"])
+        if voc.modulaciones and (ton_b, modo_b) != (tonica_abs, modo):
+            tok.append(voc[f"KEY_{ton_b}_{modo_b}"])
+            tonica_abs, modo = ton_b, modo_b
+        tonica = 0 if relativo else tonica_abs   # en modo relativo la escala se calcula sobre Do
         msk = [1] * len(tok)
         st = {"lit": 0, "eco": 0, "ecor": 0}
         n_notas = 0
         for p in sorted(segs[b]):
             seg = segs[b][p]
             n_notas += len(seg)
+            cab_p = [voc[f"PART_{p}"]]
+            if voc.instrumentos:
+                pg = progs.get(p, 0)
+                if prog_prev.get(p) != pg:
+                    cab_p.append(voc[f"PROG_{pg}"])
+                    prog_prev[p] = pg
             ref = _buscar_eco(segs, b, p, tonica, modo, b0) if eco else None
             if ref and ref[0] == "ECO":
                 _, d, q, tipo, k = ref
-                nuevos = [voc[f"PART_{p}"], voc["ECO"], voc[f"DIST_{d}"], voc[f"FROM_{q}"], voc[f"{tipo}_{k}"]]
+                nuevos = cab_p + [voc["ECO"], voc[f"DIST_{d}"], voc[f"FROM_{q}"], voc[f"{tipo}_{k}"]]
                 fant = literal(voc, seg) if fantasma else []
                 st["eco"] += 1
                 tok += nuevos + fant
                 msk += [1] * len(nuevos) + [0] * len(fant)
             elif ref:
                 _, d, q = ref
-                cab_r = [voc[f"PART_{p}"], voc["ECOR"], voc[f"DIST_{d}"], voc[f"FROM_{q}"]]
+                cab_r = cab_p + [voc["ECOR"], voc[f"DIST_{d}"], voc[f"FROM_{q}"]]
                 fant = literal(voc, segs[b - d][q]) if fantasma else []
                 alt = [voc[f"PITCH_{x[1]}"] for x in seg]
+                msk_alt = [0 if (ataques_sin_perdida and (b, x[0]) in ataques_sin_perdida) else 1 for x in seg]
                 tok += cab_r + fant + alt
-                msk += [1] * len(cab_r) + [0] * len(fant) + [1] * len(alt)
+                msk += [1] * len(cab_r) + [0] * len(fant) + msk_alt
                 st["ecor"] += 1
             else:
-                nuevos = [voc[f"PART_{p}"]] + literal(voc, seg)
-                tok += nuevos
-                msk += [1] * len(nuevos)
+                lit_toks, lit_msk = _literal_con_mascara(voc, seg, b, ataques_sin_perdida)
+                tok += cab_p + lit_toks
+                msk += [1] * len(cab_p) + lit_msk
                 st["lit"] += 1
         if max_tokens and len(c.ids) + len(tok) + 1 > max_tokens:
             if b == b0:  # un compás que no cabe: se trunca
@@ -312,6 +391,9 @@ class Decodificador:
         self.cola: list[int] = []
         self.tras_cola = None
         self.desp = 0
+        self.desps: list[int] = []
+        self.marcos: list[tuple[int, str]] = []
+        self.programas: dict[int, int] = {}
         self.tonica_abs = 0
         self.fase = "bos"
         self.tonica, self.modo, self.tempo = 0, "major", 90.0
@@ -327,8 +409,10 @@ class Decodificador:
         self.pend = None         # estado de ECO/ECOR en curso
         self.fin = False
         r = voc.rango
-        self.R = {k: r(k) for k in ("STY_", "KEY_", "TEMPO_", "BL_", "PART_", "POS_", "PITCH_", "DUR_",
-                                    "DIST_", "FROM_", "TRC_", "TRD_")}
+        prefs = ("STY_", "KEY_", "TEMPO_", "BL_", "PART_", "POS_", "PITCH_", "DUR_", "DIST_", "FROM_", "TRC_", "TRD_")
+        if voc.instrumentos:
+            prefs += ("PROG_",)
+        self.R = {k: r(k) for k in prefs}
 
     def _ids(self, pref, lo=None, hi=None):
         a, b = self.R[pref]
@@ -360,14 +444,19 @@ class Decodificador:
             return self._ids("TEMPO_")
         cierre = [v["BAR"]] + ([v["<eos>"]] if self.bar >= 0 else [])
         partes = self._ids("PART_", self.p + 1) if self.bar >= 0 else []
+        keys_mod = self._ids("KEY_") if (v.modulaciones and self.bar >= 0) else []
         if f == "post_bar":
-            return self._ids("BL_") + partes + cierre
+            return self._ids("BL_") + keys_mod + partes + cierre
         if f == "post_bl":
+            return keys_mod + partes + cierre
+        if f == "post_key":
             return partes + cierre
-        if f == "part":
+        if f in ("part", "part_prog"):
             out = [v[f"POS_{i}"] for i in range(self.bl)]
             if self.eco and self._fuentes_validas(None):
                 out += [v["ECO"], v["ECOR"]]
+            if f == "part_prog":
+                return self._ids("PROG_") + out
             return out
         if f == "pos":
             return self._alturas()
@@ -445,15 +534,36 @@ class Decodificador:
                 self.inicio += self.bl
             self.bar += 1
             self.inicios.append(self.inicio)
+            self.desps.append(self.desp)
+            self.marcos.append((self.tonica_abs, self.modo))
             self.segs.append({})
             self.p, self.fase = -1, "post_bar"
         elif s.startswith("BL_"):
             self.bl = int(s[3:])
             self.fase = "post_bl"
+        elif s.startswith("KEY_") and f in ("post_bar", "post_bl") and self.bar >= 0 and self.v.modulaciones:
+            _, k, m = s.split("_")
+            self.tonica_abs, self.modo = int(k), m
+            if self.relativo:
+                self.desp = desplazamiento_tonica(self.tonica_abs)
+                self.tonica = 0
+            else:
+                self.desp = 0
+                self.tonica = self.tonica_abs
+            self.desps[self.bar] = self.desp
+            self.marcos[self.bar] = (self.tonica_abs, self.modo)
+            self.fase = "post_key"
         elif s.startswith("PART_"):
             self.p = int(s[5:])
             self.segs[self.bar][self.p] = []
-            self.ult_pos, self.ult_pitch, self.fase = -1, -1, "part"
+            if self.v.instrumentos:
+                self.programas.setdefault(self.p, 0)
+                self.ult_pos, self.ult_pitch, self.fase = -1, -1, "part_prog"
+            else:
+                self.ult_pos, self.ult_pitch, self.fase = -1, -1, "part"
+        elif s.startswith("PROG_") and f == "part_prog":
+            self.programas[self.p] = int(s[5:])
+            self.fase = "part"
         elif s.startswith("POS_"):
             self.ult_pos, self.ult_pitch, self.fase = int(s[4:]), -1, "pos"
         elif s.startswith("PITCH_") and f in ("pos", "dur"):
@@ -496,9 +606,10 @@ class Decodificador:
     def notas(self) -> list[tuple[int, int, int, int]]:
         out = []
         for b, segs in enumerate(self.segs):
+            desp_b = self.desps[b] if b < len(self.desps) else self.desp
             for p, seg in segs.items():
                 for pos, pitch, dur in seg:
-                    out.append((self.inicios[b] + pos, dur, pitch + self.desp, p))
+                    out.append((self.inicios[b] + pos, dur, pitch + desp_b, p))
         return sorted(out)
 
 

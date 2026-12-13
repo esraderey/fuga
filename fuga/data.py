@@ -5,16 +5,20 @@ import hashlib
 import json
 import random
 
+from collections.abc import Sequence
+
 import numpy as np
 import torch
 
+from .gim import ataques_goldfish_pieza, tabla_df_goldfish
 from .tokenizer import Vocab, codificar, segmentar
 
 REPR = ("base", "eco", "fant")  # literal · ECO · ECO con contenido materializado
+CUBETAS_DEFECTO: tuple[int, ...] = (128, 256, 512, 1024, 2048, 4096)
 
 
 def cargar(ruta: str) -> list[dict]:
-    with open(ruta) as f:
+    with open(ruta, encoding="utf-8") as f:
         return [json.loads(linea) for linea in f]
 
 
@@ -23,8 +27,9 @@ def _h(s: str) -> int:
 
 
 def particion(pieza: dict) -> str:
-    """train/val/test estable por archivo de origen (evita fuga entre piezas de un mismo libro)."""
-    h = _h(pieza["id"].split("#")[0]) % 100
+    """train/val/test estable por clúster invariante (si existe) o archivo de origen."""
+    clave = str(pieza["cluster_id"]) if pieza.get("cluster_id") else pieza["id"].split("#")[0]
+    h = _h(clave) % 100
     return "val" if h < 5 else "test" if h < 10 else "train"
 
 
@@ -47,16 +52,44 @@ def _flags(repr_: str) -> dict:
     return {"eco": repr_ != "base", "fantasma": repr_ == "fant"}
 
 
-def secuencias(piezas, voc: Vocab, repr_: str, ctx: int, n_transp: int = 2, relativo: bool = False):
+def secuencias(
+    piezas,
+    voc: Vocab,
+    repr_: str,
+    ctx: int,
+    n_transp: int = 2,
+    relativo: bool = False,
+    goldfish_k: int = 0,
+    goldfish_df_max: int = 3,
+    goldfish_sal: str = "fuga-gim-v1",
+    goldfish_df: dict | None = None,
+):
     """Trozos consecutivos (por compases) de cada pieza y transposición. Returns [(ids, compas, perdida|None)]."""
     fl = _flags(repr_)
+    if goldfish_k > 0 and goldfish_df is None:
+        goldfish_df = tabla_df_goldfish(piezas)
     out = []
     for pz in piezas:
+        ataques_gf = (
+            ataques_goldfish_pieza(pz, k=goldfish_k, df_max=goldfish_df_max, sal=goldfish_sal, df_tabla=goldfish_df)
+            if goldfish_k > 0
+            else None
+        )
         for t in ([0] if relativo else transposiciones(pz, n_transp)):
-            seg = segmentar(pz, t, relativo)
+            seg = segmentar(pz, t, relativo, modulaciones=voc.modulaciones)
             b = 0
             while b < len(seg[1]):
-                c, b2 = codificar(pz, voc, t=t, b0=b, max_tokens=ctx, segmentado=seg, relativo=relativo, **fl)
+                c, b2 = codificar(
+                    pz,
+                    voc,
+                    t=t,
+                    b0=b,
+                    max_tokens=ctx,
+                    segmentado=seg,
+                    relativo=relativo,
+                    ataques_sin_perdida=ataques_gf,
+                    **fl,
+                )
                 if len(c.ids) > 8:
                     per = None if all(c.perdida) else np.array(c.perdida, np.bool_)
                     out.append((np.array(c.ids, np.int16), np.array(c.compas, np.int16), per))
@@ -70,8 +103,8 @@ def trozos_eval(piezas, voc: Vocab, ctx: int, relativo: bool = False):
     Returns {repr: [(ids, compas, perdida|None, notas)]}."""
     res = {r: [] for r in REPR}
     for pz in piezas:
-        seg_abs = segmentar(pz, 0)
-        seg = segmentar(pz, 0, relativo) if relativo else seg_abs
+        seg_abs = segmentar(pz, 0, modulaciones=voc.modulaciones)
+        seg = segmentar(pz, 0, relativo, modulaciones=voc.modulaciones) if relativo else seg_abs
         b = 0
         while b < len(seg_abs[1]):
             _, b2 = codificar(pz, voc, eco=False, b0=b, max_tokens=ctx, segmentado=seg_abs)
@@ -108,9 +141,19 @@ def lotes(seqs, tokens_por_lote: int, rng: random.Random):
     return grupos
 
 
-def colar(seqs, idx, pad: int = 0):
+def largo_cubeta(max_l: int, cubetas: Sequence[int] | None = CUBETAS_DEFECTO, ctx: int | None = None) -> int:
+    """Redondea `max_l` hacia arriba a la menor cubeta >= max_l acotada a `ctx`."""
+    if not cubetas:
+        return max_l
+    topes = sorted({min(int(b), int(ctx)) if ctx is not None else int(b) for b in cubetas if int(b) > 0})
+    elegibles = [b for b in topes if b >= max_l]
+    return elegibles[0] if elegibles else max_l
+
+
+def colar(seqs, idx, pad: int = 0, cubetas: Sequence[int] | None = CUBETAS_DEFECTO, ctx: int | None = None):
     """Returns ids (B,T), pos (B,2,T), mascara de pérdida (B,T): True donde el token se predice."""
-    L = max(len(seqs[i][0]) for i in idx)
+    max_l = max(len(seqs[i][0]) for i in idx)
+    L = largo_cubeta(max_l, cubetas, ctx)
     B = len(idx)
     ids = torch.full((B, L), pad, dtype=torch.long)
     comp = torch.zeros((B, L), dtype=torch.long)

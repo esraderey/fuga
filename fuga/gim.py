@@ -6,13 +6,16 @@ documental por libro/origen, la búsqueda de coincidencia máxima continua λ(x)
 """
 from __future__ import annotations
 
+import bisect
+import hashlib
 import math
+import struct
 from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from .ech import TOL_ACORDE_S, EventoS, a_segundos, agrupar_ataques
-from .tokenizer import Decodificador, Vocab, transformar
+from .ech import TOL_ACORDE_S, EventoS, _tempo_bpm, a_segundos, agrupar_ataques
+from .tokenizer import MAX_PARTES, Decodificador, Vocab, compases_de, transformar
 
 TokenInv = tuple[int, int]  # (delta_pitch, bin_log_ioi)
 
@@ -216,14 +219,14 @@ def _tokens_crudos(pieza: dict) -> tuple[tuple[int, int, int], ...]:
     return tuple(out)
 
 
-def agrupar_duplicados(
+def _componentes_duplicados(
     piezas: Sequence[dict],
     h: int = 8,
     umbral_jaccard: float = 0.5,
     modo: str = "invariante",
     max_postings: int = 1200,
-) -> dict:
-    """Agrupa piezas duplicadas o casi duplicadas mediante Jaccard ≥ `umbral_jaccard` sobre `h`-gramas."""
+) -> tuple[list[str], list[int], int]:
+    """Calcula componentes conexas de piezas duplicadas mediante Union-Find sobre h-gramas."""
     n = len(piezas)
     ids = [str(p.get("id", f"pieza_{i}")) for i, p in enumerate(piezas)]
     conjuntos: list[frozenset] = []
@@ -282,9 +285,26 @@ def agrupar_duplicados(
             n_pares += 1
             _union(ia, ib)
 
+    for i in range(n):
+        _find(i)
+    return ids, padre, n_pares
+
+
+def agrupar_duplicados(
+    piezas: Sequence[dict],
+    h: int = 8,
+    umbral_jaccard: float = 0.5,
+    modo: str = "invariante",
+    max_postings: int = 1200,
+) -> dict:
+    """Agrupa piezas duplicadas o casi duplicadas mediante Jaccard ≥ `umbral_jaccard` sobre `h`-gramas."""
+    n = len(piezas)
+    ids, padre, n_pares = _componentes_duplicados(
+        piezas, h=h, umbral_jaccard=umbral_jaccard, modo=modo, max_postings=max_postings
+    )
     grupos_map: dict[int, list[str]] = defaultdict(list)
     for i in range(n):
-        grupos_map[_find(i)].append(ids[i])
+        grupos_map[padre[i]].append(ids[i])
 
     multi = [sorted(g) for g in grupos_map.values() if len(g) > 1]
     multi.sort(key=lambda g: (-len(g), g[0]))
@@ -299,6 +319,205 @@ def agrupar_duplicados(
         "n_pares_duplicados": n_pares,
         "clusters": multi,
     }
+
+
+def _clave_completitud(pieza: dict) -> tuple[int, int, int, int]:
+    progs = pieza.get("programas")
+    n_prog = len(progs) if isinstance(progs, (dict, list, tuple)) else 0
+    return (
+        len(pieza.get("notas", [])),
+        int(pieza.get("partes", 1) or 1),
+        len(pieza.get("compases", [])),
+        n_prog,
+    )
+
+
+def etiquetar_clusters(
+    piezas: Sequence[dict],
+    h: int = 8,
+    umbral_jaccard: float = 0.5,
+    modo: str = "invariante",
+    max_postings: int = 1200,
+    deduplicar: bool = False,
+) -> tuple[list[dict], dict]:
+    """Estampa `cluster_id` determinista por componente invariante y opcionalmente deduplica por clúster."""
+    n = len(piezas)
+    if n == 0:
+        return [], {
+            "modo": modo,
+            "h": h,
+            "umbral_jaccard": umbral_jaccard,
+            "n_piezas": 0,
+            "n_clusters_total": 0,
+            "n_clusters_multi": 0,
+            "n_en_clusters_multi": 0,
+            "n_pares_duplicados": 0,
+            "n_conservadas": 0,
+        }
+
+    ids, padre, n_pares = _componentes_duplicados(
+        piezas, h=h, umbral_jaccard=umbral_jaccard, modo=modo, max_postings=max_postings
+    )
+    comps: dict[int, list[int]] = defaultdict(list)
+    for idx in range(n):
+        comps[padre[idx]].append(idx)
+
+    freq_ids = Counter(ids)
+    etiquetadas: list[dict | None] = [None] * n
+    representantes: list[int] = []
+    n_multi = 0
+    n_en_multi = 0
+
+    for indices in comps.values():
+        if len(indices) > 1:
+            n_multi += 1
+            n_en_multi += len(indices)
+            clave = min(ids[j] for j in indices)
+        else:
+            j0 = indices[0]
+            clave = f"{ids[j0]}@{j0}" if freq_ids[ids[j0]] > 1 else ids[j0]
+        cid = f"cl_{hashlib.sha1(clave.encode('utf-8')).hexdigest()[:12]}"
+        for j in indices:
+            etiquetadas[j] = {**piezas[j], "cluster_id": cid}
+        mejor = min(indices, key=lambda j: (tuple(-x for x in _clave_completitud(piezas[j])), ids[j], j))
+        representantes.append(mejor)
+
+    if deduplicar:
+        salida = [etiquetadas[j] for j in sorted(representantes) if etiquetadas[j] is not None]
+    else:
+        salida = [p for p in etiquetadas if p is not None]
+
+    resumen = {
+        "modo": modo,
+        "h": h,
+        "umbral_jaccard": umbral_jaccard,
+        "n_piezas": n,
+        "n_clusters_total": len(comps),
+        "n_clusters_multi": n_multi,
+        "n_en_clusters_multi": n_en_multi,
+        "n_pares_duplicados": n_pares,
+        "n_conservadas": len(salida),
+    }
+    return salida, resumen
+
+
+def _hash_goldfish(kappa: tuple[int, ...], sal: str) -> int:
+    h = hashlib.blake2b(digest_size=8)
+    h.update(sal.encode("utf-8") + b"|")
+    h.update(struct.pack(f"<{len(kappa)}i", *kappa))
+    return int.from_bytes(h.digest(), "little")
+
+
+def tabla_df_goldfish(
+    piezas: Sequence[dict],
+    ventana: int = 4,
+    h_cluster: int = 8,
+    umbral_jaccard: float = 0.5,
+) -> dict[tuple[int, ...], int]:
+    """Frecuencia documental por clúster invariante de cada `ventana`-grama de φ_A."""
+    if not piezas:
+        return {}
+    if all(p.get("cluster_id") for p in piezas):
+        cids = [str(p["cluster_id"]) for p in piezas]
+    else:
+        et, _ = etiquetar_clusters(piezas, h=h_cluster, umbral_jaccard=umbral_jaccard, modo="invariante")
+        cids = [str(p["cluster_id"]) for p in et]
+    df_sets: dict[tuple[int, ...], set[str]] = defaultdict(set)
+    for p, cid in zip(piezas, cids, strict=True):
+        toks = tuple(_codificar_token(t) for t in secuencia_invariante(p, max_compases=None))
+        if len(toks) < ventana:
+            continue
+        for i in range(len(toks) - ventana + 1):
+            df_sets[toks[i : i + ventana]].add(cid)
+    return {k: len(v) for k, v in df_sets.items()}
+
+
+def indices_ataques_goldfish(
+    pieza: dict,
+    k: int = 4,
+    df_max: int = 3,
+    sal: str = "fuga-gim-v1",
+    df_tabla: dict[tuple[int, ...], int] | None = None,
+    ventana: int = 4,
+    eximir_repeticion_interna: bool = True,
+) -> set[int]:
+    """Índices de grupos de ataque de `pieza` cuya pérdida se enmascara (invariante a transposición/tempo)."""
+    if k <= 0:
+        return set()
+    eventos, _ = a_segundos(pieza, max_compases=None)
+    if not eventos:
+        return set()
+    grupos = agrupar_ataques(eventos, tol_s=TOL_ACORDE_S)
+    toks = [_codificar_token(t) for t in _secuencia_desde_eventos(eventos, tol_s=TOL_ACORDE_S)]
+    if len(toks) < ventana or len(grupos) <= ventana:
+        return set()
+    enmascarados: set[int] = set()
+    vistos: set[tuple[int, ...]] = set()
+    for g in range(ventana, len(grupos)):
+        kappa = tuple(toks[g - ventana : g])
+        if eximir_repeticion_interna and kappa in vistos:
+            continue
+        vistos.add(kappa)
+        df = df_tabla.get(kappa, 1) if df_tabla is not None else 1
+        if df <= df_max and (_hash_goldfish(kappa, sal) % k) == 0:
+            enmascarados.add(g)
+    return enmascarados
+
+
+def ataques_goldfish_pieza(
+    pieza: dict,
+    k: int = 4,
+    df_max: int = 3,
+    sal: str = "fuga-gim-v1",
+    df_tabla: dict[tuple[int, ...], int] | None = None,
+    ventana: int = 4,
+    eximir_repeticion_interna: bool = True,
+) -> set[tuple[int, int]]:
+    """Coordenadas cuantizadas `(compas, pos)` cuyos tokens de nota quedan exentos de pérdida Goldfish."""
+    if k <= 0 or not pieza.get("notas"):
+        return set()
+    idx_g = indices_ataques_goldfish(
+        pieza,
+        k=k,
+        df_max=df_max,
+        sal=sal,
+        df_tabla=df_tabla,
+        ventana=ventana,
+        eximir_repeticion_interna=eximir_repeticion_interna,
+    )
+    if not idx_g:
+        return set()
+    eventos, _ = a_segundos(pieza, max_compases=None)
+    grupos = agrupar_ataques(eventos, tol_s=TOL_ACORDE_S)
+    rangos = [
+        (
+            min(ev[0] for ev in grupos[g][1]) - 1e-7,
+            max(ev[0] for ev in grupos[g][1]) + 1e-7,
+        )
+        for g in sorted(idx_g)
+        if g < len(grupos)
+    ]
+    if not rangos:
+        return set()
+    tpq = float(pieza.get("tpq", 12) or 12)
+    seg_por_tick = 60.0 / (_tempo_bpm(pieza) * tpq)
+    ini, largos = compases_de(pieza)
+    inicios_r = [lo for lo, _ in rangos]
+    out: set[tuple[int, int]] = set()
+    for on, _dur, _pitch, parte in pieza["notas"]:
+        if parte >= MAX_PARTES or on < ini[0]:
+            continue
+        t_on = float(on) * seg_por_tick
+        pos_r = bisect.bisect_right(inicios_r, t_on) - 1
+        if pos_r < 0:
+            continue
+        lo, hi = rangos[pos_r]
+        if lo <= t_on <= hi:
+            b = bisect.bisect_right(ini, on) - 1
+            pos = on - ini[b]
+            if pos < largos[b]:
+                out.add((b, pos))
+    return out
 
 
 def auditar_memorizacion(
@@ -371,13 +590,14 @@ def _eventos_de_decodificador(dec: Decodificador) -> list[EventoS]:
     eventos: list[EventoS] = []
     for b, segs in enumerate(dec.segs):
         t_bar = dec.inicios[b] if b < len(dec.inicios) else 0
+        desp_b = dec.desps[b] if hasattr(dec, "desps") and b < len(dec.desps) else dec.desp
         for part, seg in segs.items():
             for pos, pitch_rel, dur in seg:
                 eventos.append(
                     (
                         (t_bar + pos) * seg_por_tick,
                         max(1e-4, dur * seg_por_tick),
-                        int(pitch_rel + dec.desp),
+                        int(pitch_rel + desp_b),
                         int(part),
                     )
                 )
@@ -418,7 +638,11 @@ def veto_gim_smc(
             return cand
 
         eventos_base = _eventos_de_decodificador(dec)
-        if len(eventos_base) < h_eff - 1:
+        if dec.fase == "eco_tr":
+            fuente = dec._fuente() if dec.pend else []
+            if len(eventos_base) + len(fuente) < h_eff + 1:
+                return cand
+        elif len(eventos_base) < h_eff - 1:
             return cand
 
         seg_por_tick = 60.0 / ((float(dec.tempo) if dec.tempo > 0 else 120.0) * 12.0)

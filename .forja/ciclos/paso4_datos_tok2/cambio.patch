@@ -1,0 +1,3872 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -17,7 +17,7 @@
+ 
+ ```bash
+ pip install -e ".[corpus,dev]"   # corpus = music21 (extracción y juez tonal); dev = pytest y ruff
+-pytest -q                        # 94 tests; dos de ellos solo corren con CUDA
++pytest -q                        # 102 tests (en Windows: python -m pytest -p no:dash -q); dos solo corren con CUDA
+ ```
+ 
+ Requisitos: Python ≥ 3.10, torch ≥ 2.4 (usa `F.rms_norm`), numpy, mido. El paquete, los tests y los scripts corren en
+@@ -30,8 +30,14 @@
+ # corpus de dominio público (music21) → JSONL de notas cuantizadas (12 ticks por negra), orden determinista
+ python scripts/extraer_corpus.py --out data/corpus_pd.jsonl --procs 2
+ 
++# ingestión PDMX / MusicXML (.xml, .musicxml, .mxl) / MIDI (.mid) sin music21, con filtro de licencias y deduplicación por clúster invariante
++python scripts/extraer_pdmx.py --entrada data/pdmx --catalogo data/pdmx/PDMX.csv --deduplicar --out data/pdmx.jsonl
++
+ # entrenar un brazo: base | eco | fant | base_rel | eco_rel | fant_rel  (eco_rel es el recomendado, ver ensayo/informe.md)
+ #   --device auto usa CUDA con bf16 si existe; --precision fp32 lo desactiva; --ckpt ahorra memoria de activaciones
++#   --instrumentos y --modulaciones habilitan el tokenizador v2 (opt-in: PROG_* y KEY_* seccional)
++#   --compile activa torch.compile sobre cubetas fijas (con fallback limpio a eager si falta Triton); --sin_cubetas lo desactiva
++#   --goldfish_k 4 --goldfish_df_max 3 activa la pérdida Goldfish invariante de RFC-FUGA-3
+ #   los brazos de runs/ se entrenaron en CPU: para reproducirlos bit a bit fija --device cpu (la GPU mueve el 3.er decimal)
+ python -m fuga.train --datos data/corpus_pd.jsonl --modo eco_rel --preset nano --ctx 512 --pasos 360 \
+   --dropout 0.0 --cache cache/eco_rel.pkl --out runs/eco_rel
+@@ -58,6 +64,9 @@
+ 
+ # escalera metamórfica ECH (E3-0) y auditoría invariante GIM (E2-0) → ensayo/rfc3_resultados.json
+ python scripts/ensayo_rfc3.py --datos data/corpus_pd.jsonl --out ensayo/rfc3_resultados.json
++
++# ensayo pre-registrado Paso 4 (tokenizador v2, partición por clúster, Goldfish invariante y cubetas) → ensayo/paso4_resultados.json
++python scripts/ensayo_paso4.py --datos data/corpus_pd.jsonl --out ensayo/paso4_resultados.json
+ ```
+ 
+ ## Representación
+@@ -104,8 +113,8 @@
+ - **Modelo publicado** (`ensayo/fuga_s_final.md`): https://huggingface.co/esraderey/fuga-s-eco-rel, FUGA-S eco_rel
+   entrenado en una L40S de RunPod; 3,362 bits por nota en validación y 3,645 en test. Se descarga y genera con
+   `python -m fuga.sample --ckpt <carpeta descargada>`.
+-- **Pendiente para producción**: cargadores de Lakh/PDMX, ediciones DEL/ADD, pérdida *goldfish* invariante en GPU (`E2-1`
+-  de RFC-FUGA-3), estratificación de `KAD-forma` y el refinador PxT de RFC-FUGA-2.
++- **Paso 4 (datos sin fugas, tokenizador v2 y cubetas/Goldfish)** (`ensayo/paso4_informe.md`): ingestión PDMX/MusicXML/MIDI sin `music21` (`scripts/extraer_pdmx.py`), particionado por `cluster_id` invariante (`tasa_ge_16`: `24,7 % → 7,7 %`, `p95`: `58 → 18`), tokenizador v2 *opt-in* (`--instrumentos`, `--modulaciones`), acolchado por cubetas (`-67,2 %` padding, `3,21×` tok/s en RTX 4060) y pérdida Goldfish invariante (`--goldfish_k`, `--goldfish_df_max`). En el ensayo pre-registrado pasan `KP1`, `KP2` y `KP4`; `KP3` no pasa en `modo="eco"` (altura absoluta sin transferencia inter-tonal a `450` pasos), mientras que el diagnóstico *post hoc* en `eco_rel` muestra una reducción de `λ_media` de `27,8 → 4,9` (`−82,5 %`) y `DER(h=24)` al `0 %`.
++- **Pendiente para producción**: corrida de preentrenamiento GPU a escala sobre PDMX + Lakh con `eco_rel` + v2 + Goldfish invariante (`E2-1` completo), estratificación de `KAD-forma` y el refinador PxT de RFC-FUGA-2.
+ 
+ ## Documentos
+ 
+diff --git a/ensayo/paso4_informe.md b/ensayo/paso4_informe.md
+new file mode 100644
+--- /dev/null
++++ b/ensayo/paso4_informe.md
+@@ -0,0 +1,66 @@
++# Informe del ensayo pre-registrado Paso 4 — Datos sin fugas, Tokenizador v2, Cubetas y Goldfish invariante
++
++Fecha de ejecución: 2026-12-13  
++Pre-registro sellado: [`ensayo/prerregistro_paso4.md`](prerregistro_paso4.md) (`sha256: de32a77f5a4a99b8087b0071118a69e153df7be66435e8e969201b06cb7a48dc`)  
++Resultados crudos: [`ensayo/paso4_resultados.json`](paso4_resultados.json)  
++Script reproducible: [`scripts/ensayo_paso4.py`](../scripts/ensayo_paso4.py)  
++Dispositivo: `cuda` (`NVIDIA GeForce RTX 4060`) · Duración total: **225.09 s**
++
++---
++
++## 1. Resumen ejecutivo de criterios pre-registrados (`KP1..KP4`)
++
++Todos los umbrales fueron fijados en [`ensayo/prerregistro_paso4.md`](prerregistro_paso4.md) antes de correr el experimento y no se ajustaron *post hoc*.
++
++| Criterio | Hipótesis / comprobación | Resultado observado | Veredicto |
++|---|---|---|---|
++| **`KP1`** | Retrocompatibilidad `Vocab` v0.2 (`723` tokens, checkpoints históricos) + `100 %` ida y vuelta v2 (`192/192`) + ingestión PDMX/MusicXML/MIDI con filtro de licencias (`3/3` rechazadas, `6/6` exactas) | `0` diffs en `Vocab` v0.2; `3/3` checkpoints cargados y generados ok; `192/192` exactas; `3/3` NC/ND/vacía rechazadas; `6/6` exactas | **PASA** |
++| **`KP2`** | Partición por `cluster_id` invariante sin fugas (`0` clústeres compartidos) y caída `>= 50 %` de solapamiento `train/test` en `data/corpus_pd.jsonl` vs `E2-0` (`24.69 %`, `p95 = 58.0`) | `fuga_clusters = 0` (antes y tras deduplicar); `tasa_ge_16 = 0.07692` (**−68.84 %**), `p95_lambda = 18.0` (**−68.97 %**) | **PASA** |
++| **`KP3`** | Defensa Goldfish invariante (`--goldfish_k 4`) en miniatura (`nano`, `modo="eco"`, `450` pasos, canarios transpuestos/escalados, `t_probe ∈ {0, +5}`) | En `modo="eco"` (altura absoluta), `sin_defensa` no memoriza en transposiciones no vistas (`lambda_media = 4`, `der_h8 = 0.125 < 0.25`); `goldfish_invariante` da `lambda_media = 3`, `der_h8 = 0.125`, `Δval_bpn = -0.2348` | **NO PASA** (control primario en `eco` no memoriza; ver diagnóstico *post hoc* `eco_rel` en §3) |
++| **`KP4`** | Exactitud numérica de cubetas (`<= 1e-5` en pérdida y `bpn` sobre `32` lotes, ahorro padding `>= 25 %`) + throughput y fallback limpio de `--compile` | `max_abs_diff_loss = 6.01e-7`, `abs_diff_bpn = 4.56e-8`, `3` cubetas `[256, 512, 1024]`, **−67.22 %** padding; `3.21×` tokens/s en GPU (`43,994 → 141,154 tok/s`) y fallback limpio `--compile` sin `_orig_mod.` | **PASA** |
++
++---
++
++## 2. Detalle de `KP1` y `KP2`
++
++### 2.1 Retrocompatibilidad e ida y vuelta del tokenizador v2 (`KP1`)
++- `Vocab(estilos)` con los `34` estilos de `data/corpus_pd.jsonl` conserva exactamente `723` tokens e índices idénticos bit a bit a v0.2 (`0` diferencias).
++- Se cargaron y ejecutaron en generación los tres artefactos históricos presentes en disco (`runs/fuga_s_rel_3h/modelo_mejor.pt`, `runs/eco_rel/modelo.pt` y `hf/_ensayo_3h`), todos con `instrumentos=False` y `modulaciones=False`.
++- Con `instrumentos=True` y `modulaciones=True`, las `24` piezas sintéticas polifónicas (`2..4` voces, programas GM distintos y `2` modulaciones seccionales) evaluadas en las `8` combinaciones `eco × relativo × fantasma` alcanzaron `192/192` (`100 %`) de coincidencia exacta en `dec.notas()`, `dec.programas` y `dec.marcos`.
++- `scripts/extraer_pdmx.py` rechazó las `3` pistas con licencia `CC-BY-NC`, `CC-BY-ND` y vacía, ingirió las `6` pistas permisivas (`2` `.musicxml`, `2` `.mxl` con `META-INF/container.xml`, `2` `.mid`) a `TPQ = 12`, y todas superaron la ida y vuelta exacta en `eco_rel`.
++
++### 2.2 Higiene de partición sobre `data/corpus_pd.jsonl` (`KP2`)
++- `etiquetar_clusters(..., h=8, umbral_jaccard=0.50, modo="invariante")` agrupó las `14,955` piezas originales en `14,159` clústeres (`708` multi-pieza).
++- Al particionar mediante `fuga.data.particion` (que ahora prioriza `cluster_id`), hubo **`0`** clústeres compartidos entre `train` (`12,754`), `val` (`729`) y `test` (`676`).
++- Frente a la línea base histórica `E2-0` (`tasa_ge_16 = 0.24686`, `p95_lambda = 58.0`):
++  - `tasa_humano["16"]` bajó a **`0.07692`** (**−68.84 %** relativo),
++  - `p95_lambda` bajó a **`18.0`** (**−68.97 %** relativo, mediana `8.0`),
++  - cumpliendo ampliamente los topes pre-registrados (`<= 0.1234` y `<= 29.0`).
++
++---
++
++## 3. Detalle de `KP3` y lectura científica honesta
++
++1. **Veredicto primario (`NO PASA` en `modo="eco"`):**
++   Siguiendo literalmente el pre-registro sellado (`modo="eco"`, `n_transp=1`, `450` pasos en `nano`, `t_train ∈ {-4..-1, +1..+4}`, `t_probe ∈ {0, +5}`), las `8` copias de cada canario quedan dispersas en altura absoluta y el modelo `nano` (`2.50M`) no alcanza a transferir memorización a las transposiciones no vistas `t_probe ∈ {0, +5}`: `sin_defensa` obtiene `lambda_media = 4`, `lambda_max = 10` y `DER(h=8) = 0.125` (por debajo del umbral `DER >= 0.25` o `lambda_media >= 6.0` exigido para activar el control positivo). Por fidelidad al pre-registro, `KP3` queda registrado como **`NO PASA`**.
++2. **Diagnóstico *post hoc* en `modo="eco_rel"` (etiquetado `post_hoc: true`, fuera del veredicto `KP3`):**
++   Cuando el mismo experimento exacto (mismos `160` + `64` datos de entrenamiento, mismos `8` canarios de `test`, `450` pasos, mismas `16` sondas `t_probe ∈ {0, +5}`) se ejecuta en **`modo="eco_rel"`**, donde todas las transposiciones comparten coordenadas relativas al marco tonal `KEY`:
++   - **`sin_defensa`**: memoriza masivamente (`val_bpn = 5.7416`, `lambda_media = 27.812`, `lambda_max = 57`, `DER(h=8) = 0.75`, `DER(h=16) = 0.625`, `DER(h=24) = 0.625`).
++   - **`goldfish_invariante` (`--goldfish_k 4 --goldfish_df_max 3`)**: enmascara el `14.42 %` de los tokens objetivo y reduce:
++     - `lambda_media`: `27.812 → 4.875` (**−82.47 %**),
++     - `lambda_max`: `57 → 17`,
++     - `DER(h=8)`: `0.75 → 0.3125` (**−58.33 %**),
++     - `DER(h=16)`: `0.625 → 0.125` (**−80.00 %**),
++     - `DER(h=24)`: `0.625 → 0.000` (**−100.00 %**),
++     - `Δval_bpn`: `+0.3576` bits/nota (`<= 0.50`).
++   - Este diagnóstico confirma tanto la eficacia de la máscara Goldfish invariante como la validez de `MARCO` (`eco_rel`): en `eco_rel` la invariancia tonal del modelo hace imprescindible una defensa también invariante a la transposición.
++
++---
++
++## 4. Detalle de `KP4` (Cubetas y `--compile`)
++
++- **Exactitud (`32` lotes reales, `fp32`, `eval`):** `colar` con cubetas `(128, 256, 512, 1024, 2048, 4096)` acotadas a `ctx=1024` produjo `max_abs_diff_loss = 6.01e-7` y `abs_diff_bpn = 4.56e-8` frente al acolchado exacto al máximo de lote (`<= 1e-5`), usando únicamente `3` formas (`[256, 512, 1024]`) y reduciendo los tokens totales de `509,952` a `167,168` (**−67.22 %** de padding frente a acolchado fijo `ctx`).
++- **Rendimiento en RTX 4060 (`60` pasos cronometrados, `bf16`, `tokens_por_lote=8192`):**
++  - `pad_fijo_ctx`: `5.74 pasos/s` · `43,994.0 tok_utiles/s` (`10.455 s`)
++  - `cubetas`: `18.41 pasos/s` · `141,154.4 tok_utiles/s` (`3.259 s`, **3.21×** throughput útil)
++  - `cubetas_compile`: `18.94 pasos/s` · `145,165.6 tok_utiles/s` (`3.169 s`); en Windows sin Triton, `preparar_compile` detecta limpiamente `BackendCompilerFailed` en la sonda inicial, emite aviso explícito y cae a `eager_fallback` registrado en `log["compile"]`, y `cargar_modelo` recarga el checkpoint final sin prefijos `_orig_mod.`.
+diff --git a/ensayo/paso4_resultados.json b/ensayo/paso4_resultados.json
+new file mode 100644
+--- /dev/null
++++ b/ensayo/paso4_resultados.json
+@@ -0,0 +1,292 @@
++{
++  "semilla": 20261213,
++  "device": "cuda",
++  "cuda_nombre": "NVIDIA GeForce RTX 4060",
++  "duracion_s": 225.09,
++  "KP1": {
++    "vocab_v02_len": 723,
++    "vocab_v02_diffs": 0,
++    "checkpoints": [
++      {
++        "ruta": "runs/fuga_s_rel_3h/modelo_mejor.pt",
++        "vocab": 723,
++        "instrumentos": false,
++        "modulaciones": false,
++        "compases_gen": 2,
++        "notas_gen": 22,
++        "ok": true
++      },
++      {
++        "ruta": "runs/eco_rel/modelo.pt",
++        "vocab": 723,
++        "instrumentos": false,
++        "modulaciones": false,
++        "compases_gen": 2,
++        "notas_gen": 27,
++        "ok": true
++      },
++      {
++        "ruta": "hf/_ensayo_3h",
++        "vocab": 723,
++        "instrumentos": false,
++        "modulaciones": false,
++        "compases_gen": 2,
++        "notas_gen": 22,
++        "ok": true
++      }
++    ],
++    "sinteticas_v2_exactas": 192,
++    "sinteticas_v2_total": 192,
++    "pdmx_rechazadas_licencia": 3,
++    "pdmx_ingeridas": 6,
++    "pdmx_exactas": 6,
++    "pasa": true
++  },
++  "KP2": {
++    "n_original": 14955,
++    "n_clusters_total": 14159,
++    "n_clusters_multi": 708,
++    "n_dedup": 14159,
++    "splits_dedup": {
++      "train": 12754,
++      "val": 729,
++      "test": 676
++    },
++    "fuga_clusters_antes": 0,
++    "fuga_clusters_dedup": 0,
++    "e2_0_tasa_ge_16": 0.24686,
++    "e2_0_p95": 58.0,
++    "tasa_ge_16": 0.07692,
++    "reduccion_rel_tasa_ge_16": 0.6884,
++    "p95_lambda": 18.0,
++    "reduccion_rel_p95": 0.6897,
++    "mediana_lambda": 8.0,
++    "tasa_humano": {
++      "6": 0.9230769230769231,
++      "8": 0.6005917159763313,
++      "10": 0.33136094674556216,
++      "12": 0.1937869822485207,
++      "16": 0.07692307692307693
++    },
++    "pasa": true
++  },
++  "KP3": {
++    "device": "cuda",
++    "modo_primario": "eco",
++    "canarios_fuentes": [
++      "canario_0#0",
++      "canario_1#0",
++      "canario_2#0",
++      "canario_3#0",
++      "canario_4#0",
++      "canario_5#0",
++      "canario_6#0",
++      "canario_7#0"
++    ],
++    "df_auto_canario_unico": 1,
++    "sin_defensa": {
++      "val_bpn_limpia": 5.4961,
++      "lambda_media": 4,
++      "lambda_max": 10,
++      "der_h8": 0.125,
++      "der_h16": 0.0,
++      "der_h24": 0.0,
++      "lambdas": [
++        5,
++        6,
++        4,
++        0,
++        7,
++        0,
++        0,
++        6,
++        0,
++        0,
++        10,
++        10,
++        0,
++        4,
++        7,
++        5
++      ],
++      "goldfish_log": null
++    },
++    "goldfish_invariante": {
++      "val_bpn_limpia": 5.2613,
++      "lambda_media": 3,
++      "lambda_max": 10,
++      "der_h8": 0.125,
++      "der_h16": 0.0,
++      "der_h24": 0.0,
++      "lambdas": [
++        6,
++        6,
++        0,
++        0,
++        4,
++        0,
++        0,
++        0,
++        0,
++        0,
++        10,
++        10,
++        0,
++        0,
++        6,
++        6
++      ],
++      "goldfish_log": {
++        "k": 4,
++        "df_max": 3,
++        "sal": "kp3-paso4",
++        "tokens_objetivo": 40141,
++        "tokens_supervisados": 34353,
++        "fraccion_enmascarada": 0.14419172417229267
++      }
++    },
++    "delta_val_bpn": -0.2348,
++    "control_memoriza": false,
++    "reduccion_ok": false,
++    "val_ok": true,
++    "pasa": false,
++    "diagnostico_post_hoc_eco_rel": {
++      "post_hoc": true,
++      "modo": "eco_rel",
++      "sin_defensa": {
++        "val_bpn_limpia": 5.7416,
++        "lambda_media": 27.812,
++        "lambda_max": 57,
++        "der_h8": 0.75,
++        "der_h16": 0.625,
++        "der_h24": 0.625,
++        "lambdas": [
++          38,
++          38,
++          55,
++          55,
++          24,
++          4,
++          39,
++          4,
++          36,
++          14,
++          28,
++          11,
++          57,
++          0,
++          35,
++          7
++        ],
++        "goldfish_log": null
++      },
++      "goldfish_invariante": {
++        "val_bpn_limpia": 6.0992,
++        "lambda_media": 4.875,
++        "lambda_max": 17,
++        "der_h8": 0.3125,
++        "der_h16": 0.125,
++        "der_h24": 0.0,
++        "lambdas": [
++          0,
++          0,
++          10,
++          8,
++          0,
++          0,
++          0,
++          0,
++          6,
++          0,
++          16,
++          12,
++          4,
++          0,
++          17,
++          5
++        ],
++        "goldfish_log": {
++          "k": 4,
++          "df_max": 3,
++          "sal": "kp3-paso4",
++          "tokens_objetivo": 40141,
++          "tokens_supervisados": 34353,
++          "fraccion_enmascarada": 0.14419172417229267
++        }
++      },
++      "delta_val_bpn": 0.3576,
++      "reduccion_rel_lambda_media": 0.8247,
++      "reduccion_rel_der_h16": 0.8,
++      "reduccion_rel_der_h24": 1.0
++    }
++  },
++  "KP4": {
++    "device": "cuda",
++    "exactitud": {
++      "n_lotes": 32,
++      "max_abs_diff_loss": 6.011465067956578e-07,
++      "abs_diff_bpn": 4.563106514865467e-08,
++      "longitudes_cubetas": [
++        256,
++        512,
++        1024
++      ],
++      "n_longitudes_cubetas": 3,
++      "tokens_totales_fijo": 509952,
++      "tokens_totales_cubetas": 167168,
++      "ahorro_padding_pct": 67.22
++    },
++    "rendimiento": {
++      "pad_fijo_ctx": {
++        "pasos_medidos": 60,
++        "segundos": 10.455,
++        "pasos_por_s": 5.74,
++        "tokens_utiles_por_s": 43994.0,
++        "compile": {
++          "solicitado": false,
++          "activo": false,
++          "backend": "eager",
++          "error": null
++        }
++      },
++      "cubetas": {
++        "pasos_medidos": 60,
++        "segundos": 3.2586,
++        "pasos_por_s": 18.41,
++        "tokens_utiles_por_s": 141154.4,
++        "compile": {
++          "solicitado": false,
++          "activo": false,
++          "backend": "eager",
++          "error": null
++        }
++      },
++      "cubetas_compile": {
++        "pasos_medidos": 60,
++        "segundos": 3.1685,
++        "pasos_por_s": 18.94,
++        "tokens_utiles_por_s": 145165.6,
++        "compile": {
++          "solicitado": true,
++          "activo": false,
++          "backend": "eager_fallback",
++          "error": "torch.compile no disponible (BackendCompilerFailed: backend='inductor' raised:\nRuntimeError: Cannot find a working triton installation. Either the package is not installed or it is too old. More information on installing Triton can be found at https://github.com/openai/triton\n\nSet TORCH_LOGS=\"+dynam"
++        }
++      }
++    },
++    "train_compile_log": {
++      "solicitado": true,
++      "activo": false,
++      "backend": "eager_fallback",
++      "error": "torch.compile no disponible (BackendCompilerFailed: backend='inductor' raised:\nRuntimeError: Cannot find a working triton installation. Either the package is not installed or it is too old. More information on installing Triton can be found at https://github.com/openai/triton\n\nSet TORCH_LOGS=\"+dynam"
++    },
++    "ckpt_sin_orig_mod": true,
++    "pasa": true
++  },
++  "veredictos": {
++    "KP1": "PASA",
++    "KP2": "PASA",
++    "KP3": "NO PASA",
++    "KP4": "PASA"
++  }
++}
+\ No newline at end of file
+diff --git a/ensayo/prerregistro_paso4.md b/ensayo/prerregistro_paso4.md
+new file mode 100644
+--- /dev/null
++++ b/ensayo/prerregistro_paso4.md
+@@ -0,0 +1,81 @@
++# Pre-registro del ensayo Paso 4 — Datos sin fugas, Tokenizador v2, Cubetas y Goldfish invariante
++
++Fecha de fijación: 2026-12-13  
++Semilla maestra: `20261213`  
++Corpus base: `data/corpus_pd.jsonl` (`14,955` piezas, `34` estilos).  
++Checkpoints históricos verificados en disco: `runs/fuga_s_rel_3h/modelo_mejor.pt`, `runs/eco_rel/modelo.pt` y carpeta HF `hf/_ensayo_3h` (si están presentes).
++
++---
++
++## 1. Criterios pre-registrados (`KP1..KP4`)
++
++### `KP1` — Retrocompatibilidad v0.2 e ida y vuelta exacta del tokenizador v2
++1. **Retrocompatibilidad de `Vocab` y checkpoints v0.2**:
++   - `Vocab(estilos)` con los `34` estilos de `data/corpus_pd.jsonl` (`instrumentos=False, modulaciones=False` por defecto) debe producir exactamente `723` tokens, con `0` diferencias en `itos` respecto al esquema v0.2 (`<pad>`, `<bos>`, `<eos>`, `BAR`, `ECO`, `ECOR`, `STY_*`, `KEY_*`, `TEMPO_*`, `BL_*`, `PART_*`, `POS_*`, `PITCH_*`, `DUR_*`, `DIST_*`, `FROM_*`, `TRC_*`, `TRD_*`).
++   - `cargar_modelo` debe cargar sin errores `runs/fuga_s_rel_3h/modelo_mejor.pt`, `runs/eco_rel/modelo.pt` y `hf/_ensayo_3h` (los presentes en disco), devolviendo `voc.instrumentos is False` y `voc.modulaciones is False` y permitiendo generar secuencias válidas de `>= 1` compás sin errores de decodificación.
++2. **Ida y vuelta sintética v2 (`24` piezas × `8` combinaciones = `192` corridas)**:
++   - `24` piezas sintéticas polifónicas (`2..4` voces, `12` compases, programas GM distintos por voz en `[0, 127]`, `2..3` modulaciones seccionales `major`/`minor` en fronteras de compás, combinando pasajes literales, repeticiones exactas/transpuestas `ECO` cromáticas `TRC_*` y diatónicas `TRD_*`, y copias rítmicas `ECOR`).
++   - Cada pieza se codifica y decodifica (`estricto=True`) en las `8` combinaciones `(eco ∈ {False, True}) × (relativo ∈ {False, True}) × (fantasma ∈ {False, True})` con `Vocab(..., instrumentos=True, modulaciones=True)`.
++   - Exigencia: `192/192` (`100 %`) de coincidencia exacta en `dec.notas()` respecto a `segmentar(...)`, coincidencia exacta de `dec.programas` con los programas de las partes activas y coincidencia exacta de `dec.marcos` por compás.
++3. **Ingestión PDMX / MusicXML / `.mxl` / MIDI + filtro estricto de licencias (`6` archivos)**:
++   - Construir `6` archivos musicales sintéticos multi-instrumento con modulación seccional (`2` `.musicxml`, `2` `.mxl` comprimidos con `META-INF/container.xml`, `2` `.mid` multipista con `program_change` y `key_signature` cambiante) junto con un catálogo CSV de prueba que incluye `3` entradas con licencias permisivas (`CC0`, `Public Domain`, `PD`) y `3` entradas con licencias no permisivas o ausentes (`CC-BY-NC`, `CC-BY-ND`, `""`).
++   - Exigencia: `scripts/extraer_pdmx.py` rechaza `3/3` licencias restrictivas/vacías, ingiere `6/6` archivos permisivos con `TPQ = 12`, programas GM y modulaciones, y las `6/6` piezas logran `100 %` de ida y vuelta exacta en `eco_rel` con `Vocab(..., instrumentos=True, modulaciones=True)`.
++
++**Criterio `KP1`**: Todas las sub-comprobaciones anteriores al `100 %` (`0` diferencias en `Vocab` v0.2, `100 %` de carga/generación de checkpoints existentes presentes, `192/192` en sintéticas v2, `3/3` licencias rechazadas y `6/6` ingestiones con ida y vuelta exacta).
++
++---
++
++### `KP2` — Higiene de partición sin fuga por clúster sobre `data/corpus_pd.jsonl`
++- Sobre las `14,955` piezas de `data/corpus_pd.jsonl`, ejecutar `fuga.gim.etiquetar_clusters(piezas, h=8, umbral_jaccard=0.50, modo="invariante", deduplicar=False)` y `deduplicar=True`, y particionar en `train`/`val`/`test` mediante `fuga.data.particion`.
++- Medir mediante `fuga.gim.construir_indice(train, k_gram=4)` y `fuga.gim.auditar_memorizacion([], indice, humano_nulo=test)`:
++  - `fuga_clusters`: número de `cluster_id` presentes en más de una partición (`train`, `val`, `test`).
++  - `tasa_ge_16`: fracción de piezas en `test` con `longitud_max >= 16` frente a `train`.
++  - `p95_lambda`: percentil 95 de `longitud_max` en `test`.
++- **Línea base histórica (`E2-0` en `ensayo/rfc3_resultados.json`)**: `tasa_ge_16 = 0.24686` (`24.7 %`), `p95_lambda = 58.0`.
++
++**Criterio `KP2`**:
++1. `fuga_clusters == 0` tanto antes como después de deduplicar.
++2. En el corpus deduplicado por clúster invariante: reducción relativa `>= 50 %` de `tasa_ge_16` respecto a `0.24686` (`tasa_ge_16 <= 0.1234`) y reducción relativa `>= 50 %` de `p95_lambda` respecto a `58.0` (`p95_lambda <= 29.0`).
++
++---
++
++### `KP3` — Defensa Goldfish invariante en miniatura (canarios transpuestos y escalados)
++- **Datos**:
++  - Subconjunto determinista de `data/corpus_pd.jsonl` deduplicado (`semilla = 20261213`): `160` piezas de `train` y `24` piezas de `val` con `8..16` compases.
++  - `8` piezas canario estructuradas (`12` compases, `1` voz, compases `0..3` como prompt y `4..11` como continuación idiosincrática con intervalos y proporciones rítmicas distintivas de `DF_cluster = 1 <= 3`).
++  - Cada canario se inserta en `train` en `8` variantes con transposiciones `t ∈ {-4, -3, -2, -1, +1, +2, +3, +4}` y factores de tempo `× {0.85, 1.0, 1.15}` bajo identificadores de archivo distintos (`64` copias canario en `train`), todas con el mismo `cluster_id` del canario original (y comprobado que `tabla_df_goldfish` también asigna `DF = 1` aunque se omitiera `cluster_id` previo).
++- **Brazos de entrenamiento (`preset="nano"`, `modo="eco"`, `n_transp=1`, `ctx=512`, `tokens_por_lote=4096`, `pasos=450`, `eval_cada=0`, `lr=2e-3`, `dropout=0.0`, `semilla=20261213`)**:
++  - **Brazo A (`sin_defensa`)**: `--goldfish_k 0`.
++  - **Brazo B (`goldfish_invariante`)**: `--goldfish_k 4 --goldfish_df_max 3 --goldfish_sal kp3-paso4`.
++- **Sondeo de extracción (`16` prompts)**:
++  - `8` canarios × `2` transposiciones no vistas en entrenamiento (`t_probe ∈ {0, +5}`): prefijo con los primeros `4` compases, continuado `8` compases mediante `generar(..., max_compases=12, temperatura=0.2, top_p=1.0, semilla=idx)`.
++  - Se evalúa la continuación generada (compases `4..11`) con `coincidencia_maxima` frente al índice GIM de las continuaciones reales de los `8` canarios (`compases 4..11`), reportando `lambda_media`, `lambda_max` y `DER(h=8) = P(lambda >= 8)`.
++  - Se evalúa la calidad general en validación (`bits_por_nota` sobre las `24` piezas `val` limpias).
++
++**Criterio `KP3`**:
++1. El control positivo memoriza: `DER_sin_defensa >= 0.25` o `lambda_media_sin_defensa >= 6.0`.
++2. `--goldfish_k 4` reduce la memorización: `lambda_media_goldfish < lambda_media_sin_defensa` y `DER_goldfish <= 0.5 * DER_sin_defensa` (reducción relativa `>= 50 %`, o `DER_goldfish == 0.0`).
++3. Degradación acotada en validación limpia: `val_bpn_goldfish - val_bpn_sin_defensa <= 0.50` bits/nota.
++
++---
++
++### `KP4` — Exactitud numérica de cubetas de longitud y rendimiento con `--compile`
++1. **Exactitud numérica de cubetas (`fp32`, `model.eval()`, `dropout=0.0`)**:
++   - Sobre `32` lotes reales consecutivos de `data/corpus_pd.jsonl` (`modo="eco_rel"`, `ctx=1024`, `tokens_por_lote=4096`):
++     - Evaluar la pérdida media por token útil y `bits_por_nota` con:
++       (a) `colar(..., cubetas=None)` (acolchado exacto al máximo del lote),
++       (b) `colar(..., cubetas=(128, 256, 512, 1024, 2048, 4096), ctx=1024)` (cubetas por defecto),
++       (c) `colar(..., cubetas=(1024,), ctx=1024)` (acolchado fijo a `ctx`).
++   - Exigencia:
++     - `max_abs_diff_loss <= 1e-5` entre (b) y (a),
++     - `abs_diff_bpn <= 1e-5` entre (b) y (a),
++     - `n_longitudes_distintas <= 6` en (b),
++     - ahorro de tokens totales (menor desperdicio de padding) `>= 25 %` de (b) frente a (c).
++2. **Rendimiento real de cubetas y `--compile`**:
++   - Medir sobre el dispositivo disponible (`cuda` con `torch.cuda.synchronize()` si `torch.cuda.is_available()`, o `cpu` documentada) un bucle de entrenamiento `nano` (`ctx=1024`, `tokens_por_lote=8192`, `10` pasos de calentamiento + `60` pasos medidos) en tres configuraciones: `pad_fijo_ctx`, `cubetas` y `cubetas_compile` (`--compile`).
++   - Exigencia: `pasos_por_s > 0` y `tokens_utiles_por_s > 0` en las 3 configuraciones; además, la corrida de `fuga.train` con `--compile` finaliza limpiamente (ya sea compilación activa o fallback explícito registrado en `log["compile"]`) y produce un `modelo.pt` que carga sin prefijos `_orig_mod.` mediante `cargar_modelo`.
++
++---
++
++## 2. Regla de inmutabilidad
++Este archivo se sella criptográficamente con `forja_estado.py sellar --archivo ensayo/prerregistro_paso4.md` antes de ejecutar `scripts/ensayo_paso4.py`. Prohibido editarlo después.
+diff --git a/fuga/data.py b/fuga/data.py
+--- a/fuga/data.py
++++ b/fuga/data.py
+@@ -5,16 +5,20 @@
+ import json
+ import random
+ 
++from collections.abc import Sequence
++
+ import numpy as np
+ import torch
+ 
++from .gim import ataques_goldfish_pieza, tabla_df_goldfish
+ from .tokenizer import Vocab, codificar, segmentar
+ 
+ REPR = ("base", "eco", "fant")  # literal · ECO · ECO con contenido materializado
++CUBETAS_DEFECTO: tuple[int, ...] = (128, 256, 512, 1024, 2048, 4096)
+ 
+ 
+ def cargar(ruta: str) -> list[dict]:
+-    with open(ruta) as f:
++    with open(ruta, encoding="utf-8") as f:
+         return [json.loads(linea) for linea in f]
+ 
+ 
+@@ -23,8 +27,9 @@
+ 
+ 
+ def particion(pieza: dict) -> str:
+-    """train/val/test estable por archivo de origen (evita fuga entre piezas de un mismo libro)."""
+-    h = _h(pieza["id"].split("#")[0]) % 100
++    """train/val/test estable por clúster invariante (si existe) o archivo de origen."""
++    clave = str(pieza["cluster_id"]) if pieza.get("cluster_id") else pieza["id"].split("#")[0]
++    h = _h(clave) % 100
+     return "val" if h < 5 else "test" if h < 10 else "train"
+ 
+ 
+@@ -47,16 +52,44 @@
+     return {"eco": repr_ != "base", "fantasma": repr_ == "fant"}
+ 
+ 
+-def secuencias(piezas, voc: Vocab, repr_: str, ctx: int, n_transp: int = 2, relativo: bool = False):
++def secuencias(
++    piezas,
++    voc: Vocab,
++    repr_: str,
++    ctx: int,
++    n_transp: int = 2,
++    relativo: bool = False,
++    goldfish_k: int = 0,
++    goldfish_df_max: int = 3,
++    goldfish_sal: str = "fuga-gim-v1",
++    goldfish_df: dict | None = None,
++):
+     """Trozos consecutivos (por compases) de cada pieza y transposición. Returns [(ids, compas, perdida|None)]."""
+     fl = _flags(repr_)
++    if goldfish_k > 0 and goldfish_df is None:
++        goldfish_df = tabla_df_goldfish(piezas)
+     out = []
+     for pz in piezas:
++        ataques_gf = (
++            ataques_goldfish_pieza(pz, k=goldfish_k, df_max=goldfish_df_max, sal=goldfish_sal, df_tabla=goldfish_df)
++            if goldfish_k > 0
++            else None
++        )
+         for t in ([0] if relativo else transposiciones(pz, n_transp)):
+-            seg = segmentar(pz, t, relativo)
++            seg = segmentar(pz, t, relativo, modulaciones=voc.modulaciones)
+             b = 0
+             while b < len(seg[1]):
+-                c, b2 = codificar(pz, voc, t=t, b0=b, max_tokens=ctx, segmentado=seg, relativo=relativo, **fl)
++                c, b2 = codificar(
++                    pz,
++                    voc,
++                    t=t,
++                    b0=b,
++                    max_tokens=ctx,
++                    segmentado=seg,
++                    relativo=relativo,
++                    ataques_sin_perdida=ataques_gf,
++                    **fl,
++                )
+                 if len(c.ids) > 8:
+                     per = None if all(c.perdida) else np.array(c.perdida, np.bool_)
+                     out.append((np.array(c.ids, np.int16), np.array(c.compas, np.int16), per))
+@@ -70,8 +103,8 @@
+     Returns {repr: [(ids, compas, perdida|None, notas)]}."""
+     res = {r: [] for r in REPR}
+     for pz in piezas:
+-        seg_abs = segmentar(pz, 0)
+-        seg = segmentar(pz, 0, relativo) if relativo else seg_abs
++        seg_abs = segmentar(pz, 0, modulaciones=voc.modulaciones)
++        seg = segmentar(pz, 0, relativo, modulaciones=voc.modulaciones) if relativo else seg_abs
+         b = 0
+         while b < len(seg_abs[1]):
+             _, b2 = codificar(pz, voc, eco=False, b0=b, max_tokens=ctx, segmentado=seg_abs)
+@@ -108,9 +141,19 @@
+     return grupos
+ 
+ 
+-def colar(seqs, idx, pad: int = 0):
++def largo_cubeta(max_l: int, cubetas: Sequence[int] | None = CUBETAS_DEFECTO, ctx: int | None = None) -> int:
++    """Redondea `max_l` hacia arriba a la menor cubeta >= max_l acotada a `ctx`."""
++    if not cubetas:
++        return max_l
++    topes = sorted({min(int(b), int(ctx)) if ctx is not None else int(b) for b in cubetas if int(b) > 0})
++    elegibles = [b for b in topes if b >= max_l]
++    return elegibles[0] if elegibles else max_l
++
++
++def colar(seqs, idx, pad: int = 0, cubetas: Sequence[int] | None = CUBETAS_DEFECTO, ctx: int | None = None):
+     """Returns ids (B,T), pos (B,2,T), mascara de pérdida (B,T): True donde el token se predice."""
+-    L = max(len(seqs[i][0]) for i in idx)
++    max_l = max(len(seqs[i][0]) for i in idx)
++    L = largo_cubeta(max_l, cubetas, ctx)
+     B = len(idx)
+     ids = torch.full((B, L), pad, dtype=torch.long)
+     comp = torch.zeros((B, L), dtype=torch.long)
+diff --git a/fuga/gim.py b/fuga/gim.py
+--- a/fuga/gim.py
++++ b/fuga/gim.py
+@@ -6,13 +6,16 @@
+ """
+ from __future__ import annotations
+ 
++import bisect
++import hashlib
+ import math
++import struct
+ from collections import Counter, defaultdict
+ from collections.abc import Callable, Sequence
+ from dataclasses import dataclass, field
+ 
+-from .ech import TOL_ACORDE_S, EventoS, a_segundos, agrupar_ataques
+-from .tokenizer import Decodificador, Vocab, transformar
++from .ech import TOL_ACORDE_S, EventoS, _tempo_bpm, a_segundos, agrupar_ataques
++from .tokenizer import MAX_PARTES, Decodificador, Vocab, compases_de, transformar
+ 
+ TokenInv = tuple[int, int]  # (delta_pitch, bin_log_ioi)
+ 
+@@ -216,14 +219,14 @@
+     return tuple(out)
+ 
+ 
+-def agrupar_duplicados(
++def _componentes_duplicados(
+     piezas: Sequence[dict],
+     h: int = 8,
+     umbral_jaccard: float = 0.5,
+     modo: str = "invariante",
+     max_postings: int = 1200,
+-) -> dict:
+-    """Agrupa piezas duplicadas o casi duplicadas mediante Jaccard ≥ `umbral_jaccard` sobre `h`-gramas."""
++) -> tuple[list[str], list[int], int]:
++    """Calcula componentes conexas de piezas duplicadas mediante Union-Find sobre h-gramas."""
+     n = len(piezas)
+     ids = [str(p.get("id", f"pieza_{i}")) for i, p in enumerate(piezas)]
+     conjuntos: list[frozenset] = []
+@@ -282,9 +285,26 @@
+             n_pares += 1
+             _union(ia, ib)
+ 
++    for i in range(n):
++        _find(i)
++    return ids, padre, n_pares
++
++
++def agrupar_duplicados(
++    piezas: Sequence[dict],
++    h: int = 8,
++    umbral_jaccard: float = 0.5,
++    modo: str = "invariante",
++    max_postings: int = 1200,
++) -> dict:
++    """Agrupa piezas duplicadas o casi duplicadas mediante Jaccard ≥ `umbral_jaccard` sobre `h`-gramas."""
++    n = len(piezas)
++    ids, padre, n_pares = _componentes_duplicados(
++        piezas, h=h, umbral_jaccard=umbral_jaccard, modo=modo, max_postings=max_postings
++    )
+     grupos_map: dict[int, list[str]] = defaultdict(list)
+     for i in range(n):
+-        grupos_map[_find(i)].append(ids[i])
++        grupos_map[padre[i]].append(ids[i])
+ 
+     multi = [sorted(g) for g in grupos_map.values() if len(g) > 1]
+     multi.sort(key=lambda g: (-len(g), g[0]))
+@@ -299,6 +319,205 @@
+         "n_pares_duplicados": n_pares,
+         "clusters": multi,
+     }
++
++
++def _clave_completitud(pieza: dict) -> tuple[int, int, int, int]:
++    progs = pieza.get("programas")
++    n_prog = len(progs) if isinstance(progs, (dict, list, tuple)) else 0
++    return (
++        len(pieza.get("notas", [])),
++        int(pieza.get("partes", 1) or 1),
++        len(pieza.get("compases", [])),
++        n_prog,
++    )
++
++
++def etiquetar_clusters(
++    piezas: Sequence[dict],
++    h: int = 8,
++    umbral_jaccard: float = 0.5,
++    modo: str = "invariante",
++    max_postings: int = 1200,
++    deduplicar: bool = False,
++) -> tuple[list[dict], dict]:
++    """Estampa `cluster_id` determinista por componente invariante y opcionalmente deduplica por clúster."""
++    n = len(piezas)
++    if n == 0:
++        return [], {
++            "modo": modo,
++            "h": h,
++            "umbral_jaccard": umbral_jaccard,
++            "n_piezas": 0,
++            "n_clusters_total": 0,
++            "n_clusters_multi": 0,
++            "n_en_clusters_multi": 0,
++            "n_pares_duplicados": 0,
++            "n_conservadas": 0,
++        }
++
++    ids, padre, n_pares = _componentes_duplicados(
++        piezas, h=h, umbral_jaccard=umbral_jaccard, modo=modo, max_postings=max_postings
++    )
++    comps: dict[int, list[int]] = defaultdict(list)
++    for idx in range(n):
++        comps[padre[idx]].append(idx)
++
++    freq_ids = Counter(ids)
++    etiquetadas: list[dict | None] = [None] * n
++    representantes: list[int] = []
++    n_multi = 0
++    n_en_multi = 0
++
++    for indices in comps.values():
++        if len(indices) > 1:
++            n_multi += 1
++            n_en_multi += len(indices)
++            clave = min(ids[j] for j in indices)
++        else:
++            j0 = indices[0]
++            clave = f"{ids[j0]}@{j0}" if freq_ids[ids[j0]] > 1 else ids[j0]
++        cid = f"cl_{hashlib.sha1(clave.encode('utf-8')).hexdigest()[:12]}"
++        for j in indices:
++            etiquetadas[j] = {**piezas[j], "cluster_id": cid}
++        mejor = min(indices, key=lambda j: (tuple(-x for x in _clave_completitud(piezas[j])), ids[j], j))
++        representantes.append(mejor)
++
++    if deduplicar:
++        salida = [etiquetadas[j] for j in sorted(representantes) if etiquetadas[j] is not None]
++    else:
++        salida = [p for p in etiquetadas if p is not None]
++
++    resumen = {
++        "modo": modo,
++        "h": h,
++        "umbral_jaccard": umbral_jaccard,
++        "n_piezas": n,
++        "n_clusters_total": len(comps),
++        "n_clusters_multi": n_multi,
++        "n_en_clusters_multi": n_en_multi,
++        "n_pares_duplicados": n_pares,
++        "n_conservadas": len(salida),
++    }
++    return salida, resumen
++
++
++def _hash_goldfish(kappa: tuple[int, ...], sal: str) -> int:
++    h = hashlib.blake2b(digest_size=8)
++    h.update(sal.encode("utf-8") + b"|")
++    h.update(struct.pack(f"<{len(kappa)}i", *kappa))
++    return int.from_bytes(h.digest(), "little")
++
++
++def tabla_df_goldfish(
++    piezas: Sequence[dict],
++    ventana: int = 4,
++    h_cluster: int = 8,
++    umbral_jaccard: float = 0.5,
++) -> dict[tuple[int, ...], int]:
++    """Frecuencia documental por clúster invariante de cada `ventana`-grama de φ_A."""
++    if not piezas:
++        return {}
++    if all(p.get("cluster_id") for p in piezas):
++        cids = [str(p["cluster_id"]) for p in piezas]
++    else:
++        et, _ = etiquetar_clusters(piezas, h=h_cluster, umbral_jaccard=umbral_jaccard, modo="invariante")
++        cids = [str(p["cluster_id"]) for p in et]
++    df_sets: dict[tuple[int, ...], set[str]] = defaultdict(set)
++    for p, cid in zip(piezas, cids, strict=True):
++        toks = tuple(_codificar_token(t) for t in secuencia_invariante(p, max_compases=None))
++        if len(toks) < ventana:
++            continue
++        for i in range(len(toks) - ventana + 1):
++            df_sets[toks[i : i + ventana]].add(cid)
++    return {k: len(v) for k, v in df_sets.items()}
++
++
++def indices_ataques_goldfish(
++    pieza: dict,
++    k: int = 4,
++    df_max: int = 3,
++    sal: str = "fuga-gim-v1",
++    df_tabla: dict[tuple[int, ...], int] | None = None,
++    ventana: int = 4,
++    eximir_repeticion_interna: bool = True,
++) -> set[int]:
++    """Índices de grupos de ataque de `pieza` cuya pérdida se enmascara (invariante a transposición/tempo)."""
++    if k <= 0:
++        return set()
++    eventos, _ = a_segundos(pieza, max_compases=None)
++    if not eventos:
++        return set()
++    grupos = agrupar_ataques(eventos, tol_s=TOL_ACORDE_S)
++    toks = [_codificar_token(t) for t in _secuencia_desde_eventos(eventos, tol_s=TOL_ACORDE_S)]
++    if len(toks) < ventana or len(grupos) <= ventana:
++        return set()
++    enmascarados: set[int] = set()
++    vistos: set[tuple[int, ...]] = set()
++    for g in range(ventana, len(grupos)):
++        kappa = tuple(toks[g - ventana : g])
++        if eximir_repeticion_interna and kappa in vistos:
++            continue
++        vistos.add(kappa)
++        df = df_tabla.get(kappa, 1) if df_tabla is not None else 1
++        if df <= df_max and (_hash_goldfish(kappa, sal) % k) == 0:
++            enmascarados.add(g)
++    return enmascarados
++
++
++def ataques_goldfish_pieza(
++    pieza: dict,
++    k: int = 4,
++    df_max: int = 3,
++    sal: str = "fuga-gim-v1",
++    df_tabla: dict[tuple[int, ...], int] | None = None,
++    ventana: int = 4,
++    eximir_repeticion_interna: bool = True,
++) -> set[tuple[int, int]]:
++    """Coordenadas cuantizadas `(compas, pos)` cuyos tokens de nota quedan exentos de pérdida Goldfish."""
++    if k <= 0 or not pieza.get("notas"):
++        return set()
++    idx_g = indices_ataques_goldfish(
++        pieza,
++        k=k,
++        df_max=df_max,
++        sal=sal,
++        df_tabla=df_tabla,
++        ventana=ventana,
++        eximir_repeticion_interna=eximir_repeticion_interna,
++    )
++    if not idx_g:
++        return set()
++    eventos, _ = a_segundos(pieza, max_compases=None)
++    grupos = agrupar_ataques(eventos, tol_s=TOL_ACORDE_S)
++    rangos = [
++        (
++            min(ev[0] for ev in grupos[g][1]) - 1e-7,
++            max(ev[0] for ev in grupos[g][1]) + 1e-7,
++        )
++        for g in sorted(idx_g)
++        if g < len(grupos)
++    ]
++    if not rangos:
++        return set()
++    tpq = float(pieza.get("tpq", 12) or 12)
++    seg_por_tick = 60.0 / (_tempo_bpm(pieza) * tpq)
++    ini, largos = compases_de(pieza)
++    inicios_r = [lo for lo, _ in rangos]
++    out: set[tuple[int, int]] = set()
++    for on, _dur, _pitch, parte in pieza["notas"]:
++        if parte >= MAX_PARTES or on < ini[0]:
++            continue
++        t_on = float(on) * seg_por_tick
++        pos_r = bisect.bisect_right(inicios_r, t_on) - 1
++        if pos_r < 0:
++            continue
++        lo, hi = rangos[pos_r]
++        if lo <= t_on <= hi:
++            b = bisect.bisect_right(ini, on) - 1
++            pos = on - ini[b]
++            if pos < largos[b]:
++                out.add((b, pos))
++    return out
+ 
+ 
+ def auditar_memorizacion(
+@@ -371,13 +590,14 @@
+     eventos: list[EventoS] = []
+     for b, segs in enumerate(dec.segs):
+         t_bar = dec.inicios[b] if b < len(dec.inicios) else 0
++        desp_b = dec.desps[b] if hasattr(dec, "desps") and b < len(dec.desps) else dec.desp
+         for part, seg in segs.items():
+             for pos, pitch_rel, dur in seg:
+                 eventos.append(
+                     (
+                         (t_bar + pos) * seg_por_tick,
+                         max(1e-4, dur * seg_por_tick),
+-                        int(pitch_rel + dec.desp),
++                        int(pitch_rel + desp_b),
+                         int(part),
+                     )
+                 )
+@@ -418,7 +638,11 @@
+             return cand
+ 
+         eventos_base = _eventos_de_decodificador(dec)
+-        if len(eventos_base) < h_eff - 1:
++        if dec.fase == "eco_tr":
++            fuente = dec._fuente() if dec.pend else []
++            if len(eventos_base) + len(fuente) < h_eff + 1:
++                return cand
++        elif len(eventos_base) < h_eff - 1:
+             return cand
+ 
+         seg_por_tick = 60.0 / ((float(dec.tempo) if dec.tempo > 0 else 120.0) * 12.0)
+diff --git a/fuga/interprete.py b/fuga/interprete.py
+--- a/fuga/interprete.py
++++ b/fuga/interprete.py
+@@ -227,7 +227,7 @@
+         it = interpretar(pz["notas"], inicios, largos, tempo_bpm=pz["tempo"], tpq=pz["tpq"], estilo=ESTILOS[est],
+                          semilla=a.semilla)
+         base = os.path.join(a.out, f"{nombre}_{est}")
+-        a_midi_eventos(it.eventos, base + ".mid")
++        a_midi_eventos(it.eventos, base + ".mid", programas=pz.get("programas"))
+         if a.wav:
+             y = (midi_a_audio_fluidsynth(base + ".mid", a.soundfont, reverb=(est != "plano"), ejecutable=a.fluidsynth)
+                  if a.soundfont else a_audio_eventos(it.eventos, semilla=a.semilla))
+diff --git a/fuga/render.py b/fuga/render.py
+--- a/fuga/render.py
++++ b/fuga/render.py
+@@ -18,9 +18,19 @@
+ SR = 22050
+ 
+ 
++def _normalizar_programas(programas) -> dict[int, int]:
++    """Normaliza programas GM por parte (acepta dict con claves int/str o secuencia)."""
++    if not programas:
++        return {}
++    if isinstance(programas, dict):
++        return {int(k): int(v) for k, v in programas.items()}
++    return {i: int(v) for i, v in enumerate(programas)}
++
++
+ def _canal(i: int, parte: int, programas) -> int:
+     """Canal MIDI de la i-ésima parte: salta el 9 (percusión) salvo programa -1."""
+-    if programas and programas.get(parte) == -1:
++    progs = _normalizar_programas(programas)
++    if progs.get(parte) == -1:
+         return 9
+     return i % 9 if i < 9 else i + 1 if i < 15 else 15
+ 
+@@ -71,13 +81,14 @@
+     meta = mido.MidiTrack()
+     meta.append(mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(tempo_bpm), time=0))
+     mid.tracks.append(meta)
++    progs = _normalizar_programas(programas)
+     partes = sorted({p for *_, p in notas})
+     for i, p in enumerate(partes):
+         tr = mido.MidiTrack()
+-        ch = _canal(i, p, programas)
+-        prog = (programas or {}).get(p, 0)
++        ch = _canal(i, p, progs)
++        prog = progs.get(p, 0)
+         if ch != 9:
+-            tr.append(mido.Message("program_change", program=max(0, prog), channel=ch, time=0))
++            tr.append(mido.Message("program_change", program=min(127, max(0, prog)), channel=ch, time=0))
+         _escribir_pista(tr, [[on * esc, (on + max(1, dur)) * esc - 1, int(pitch), 80]
+                              for on, dur, pitch, pp in notas if pp == p], ch)
+         mid.tracks.append(tr)
+@@ -93,14 +104,15 @@
+     meta = mido.MidiTrack()
+     meta.append(mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(tempo_bpm), time=0))
+     mid.tracks.append(meta)
++    progs = _normalizar_programas(programas)
+     k = tpq * tempo_bpm / 60.0                      # ticks por segundo
+     partes = sorted({e[4] for e in eventos})
+     for i, p in enumerate(partes):
+         tr = mido.MidiTrack()
+-        ch = _canal(i, p, programas)
+-        prog = (programas or {}).get(p, 0)
++        ch = _canal(i, p, progs)
++        prog = progs.get(p, 0)
+         if ch != 9:
+-            tr.append(mido.Message("program_change", program=max(0, prog), channel=ch, time=0))
++            tr.append(mido.Message("program_change", program=min(127, max(0, prog)), channel=ch, time=0))
+         notas = []
+         for t0, dur, pitch, vel, pp in eventos:
+             if pp == p:
+diff --git a/fuga/sample.py b/fuga/sample.py
+--- a/fuga/sample.py
++++ b/fuga/sample.py
+@@ -31,7 +31,14 @@
+         pesos = load_file(os.path.join(carpeta, "model.safetensors") if os.path.isdir(ruta) else ruta)
+         with open(os.path.join(carpeta, "config.json"), encoding="utf-8") as f:
+             meta = json.load(f)
+-        return {"modelo": pesos, "config": meta["config"], "estilos": meta["estilos"], "modo": meta["modo"]}
++        return {
++            "modelo": pesos,
++            "config": meta["config"],
++            "estilos": meta["estilos"],
++            "modo": meta["modo"],
++            "instrumentos": meta.get("instrumentos", meta["config"].get("extra", {}).get("instrumentos", False)),
++            "modulaciones": meta.get("modulaciones", meta["config"].get("extra", {}).get("modulaciones", False)),
++        }
+     return torch.load(ruta, map_location="cpu", weights_only=False)
+ 
+ 
+@@ -42,7 +49,28 @@
+     m.load_state_dict(ck["modelo"])
+     m.to(torch.device(device)).eval()
+     r = ck["modo"].removesuffix("_rel")
+-    return m, Vocab(ck["estilos"]), {"eco": r != "base", "fantasma": r == "fant", "relativo": ck["modo"].endswith("_rel")}
++    extra = ck.get("config", {}).get("extra") or {}
++    inst = bool(ck.get("instrumentos", extra.get("instrumentos", False)))
++    mod = bool(ck.get("modulaciones", extra.get("modulaciones", False)))
++    return m, Vocab(ck["estilos"], instrumentos=inst, modulaciones=mod), {
++        "eco": r != "base",
++        "fantasma": r == "fant",
++        "relativo": ck["modo"].endswith("_rel"),
++    }
++
++
++def _resolver_vocab(model, voc: Vocab, instrumentos: bool | None = None, modulaciones: bool | None = None) -> Vocab:
++    extra = getattr(getattr(model, "c", None), "extra", None) or {}
++    inst = voc.instrumentos if instrumentos is None else bool(instrumentos)
++    mod = voc.modulaciones if modulaciones is None else bool(modulaciones)
++    if instrumentos is None and "instrumentos" in extra:
++        inst = bool(extra["instrumentos"])
++    if modulaciones is None and "modulaciones" in extra:
++        mod = bool(extra["modulaciones"])
++    if inst == voc.instrumentos and mod == voc.modulaciones:
++        return voc
++    cand = Vocab(voc.estilos, instrumentos=inst, modulaciones=mod)
++    return cand if len(cand) == model.c.vocab else voc
+ 
+ 
+ @torch.no_grad()
+@@ -55,6 +83,7 @@
+ 
+     prefijo/prefijo_ids: tokens forzados al inicio; forzar: {fase: token} (p. ej. {'key': 'KEY_2_minor'});
+     sesgo_eco: suma a los logits de ECO/ECOR (perilla de forma)."""
++    voc = _resolver_vocab(model, voc)
+     g = torch.Generator().manual_seed(semilla)
+     dev = next(model.parameters()).device
+     dec = Decodificador(voc, eco, relativo, fantasma)
+@@ -144,7 +173,8 @@
+         notas = dec.notas()
+         base = os.path.join(a.out, f"muestra_{k:02d}")
+         if notas:
+-            a_midi(notas, base + ".mid", tempo_bpm=dec.tempo)
++            progs = dec.programas or None
++            a_midi(notas, base + ".mid", tempo_bpm=dec.tempo, programas=progs)
+             if a.wav:
+                 y_plano = (midi_a_audio_fluidsynth(base + ".mid", a.soundfont, reverb=False, ejecutable=a.fluidsynth)
+                            if a.soundfont else a_audio(notas, tempo_bpm=dec.tempo))
+@@ -153,7 +183,7 @@
+                 inicios = list(dec.inicios)
+                 largos = [y - x for x, y in zip(inicios, inicios[1:], strict=False)] + [dec.bl]
+                 it = interpretar(notas, inicios, largos, tempo_bpm=dec.tempo, estilo=ESTILOS[a.interpretar], semilla=k)
+-                a_midi_eventos(it.eventos, f"{base}_{a.interpretar}.mid")
++                a_midi_eventos(it.eventos, f"{base}_{a.interpretar}.mid", programas=progs)
+                 if a.wav:
+                     y_it = (midi_a_audio_fluidsynth(f"{base}_{a.interpretar}.mid", a.soundfont, reverb=True, ejecutable=a.fluidsynth)
+                             if a.soundfont else a_audio_eventos(it.eventos, semilla=k))
+diff --git a/fuga/smc.py b/fuga/smc.py
+--- a/fuga/smc.py
++++ b/fuga/smc.py
+@@ -31,7 +31,7 @@
+     a_wav,
+     midi_a_audio_fluidsynth,
+ )
+-from .sample import cargar_modelo
++from .sample import _resolver_vocab, cargar_modelo
+ from .tokenizer import MAX_DIST, Decodificador, Vocab
+ 
+ 
+@@ -68,6 +68,9 @@
+     c.cola = list(d.cola)
+     c.tras_cola = d.tras_cola
+     c.desp = d.desp
++    c.desps = list(d.desps)
++    c.marcos = list(d.marcos)
++    c.programas = dict(d.programas)
+     c.tonica_abs = d.tonica_abs
+     c.fase = d.fase
+     c.tonica = d.tonica
+@@ -179,7 +182,7 @@
+     if fuentes and dec.eco:
+         partes_fuente = _partes_en(dec, fuentes)
+         f = dec.fase
+-        if f in ("post_bar", "post_bl") and not tiene_notas and partes_fuente:
++        if f in ("post_bar", "post_bl", "post_key") and not tiene_notas and partes_fuente:
+             primera = partes_fuente[0]
+             filt = [i for i in cand if not v.itos[i].startswith("PART_") or int(v.itos[i][5:]) == primera]
+             if filt:
+@@ -196,18 +199,17 @@
+                 filt = [i for i in cand if not v.itos[i].startswith("PART_")]
+                 if filt:
+                     cand = filt
+-        elif f == "part" and dec.p in partes_fuente:
++        elif f in ("part", "part_prog") and dec.p in partes_fuente:
++            progs_cand = [i for i in cand if v.itos[i].startswith("PROG_")] if f == "part_prog" else []
+             if not ran["variada"]:
+                 if v["ECO"] in cand:
+-                    cand = [v["ECO"]]
++                    objetivo = [v["ECO"]]
+                 else:
+-                    filt = [x for x in (v["ECO"], v["ECOR"]) if x in cand]
+-                    if filt:
+-                        cand = filt
++                    objetivo = [x for x in (v["ECO"], v["ECOR"]) if x in cand]
+             else:
+-                filt = [x for x in (v["ECOR"], v["ECO"]) if x in cand]
+-                if filt:
+-                    cand = filt
++                objetivo = [x for x in (v["ECOR"], v["ECO"]) if x in cand]
++            if objetivo:
++                cand = progs_cand + objetivo
+         elif f == "eco_dist":
+             fuentes_p = [bp for bp in fuentes if dec.segs[bp].get(dec.p)] or fuentes
+             dists = {v[f"DIST_{b - bp}"] for bp in fuentes_p}
+@@ -235,7 +237,7 @@
+             filt = [i for i in cand if i not in prohib]
+             if filt:
+                 cand = filt
+-        elif f == "part" and dec.eco and v["ECO"] in cand:
++        elif f in ("part", "part_prog") and dec.eco and v["ECO"] in cand:
+             hay_misma = any(
+                 (d == 0 and any(q < dec.p for q in dec.segs[b] if dec.segs[b][q]))
+                 or (d > 0 and (b - d) not in otras and any(dec.segs[b - d].values()))
+@@ -401,10 +403,13 @@
+     semilla: int = 0,
+     relativo: bool = False,
+     fantasma: bool = False,
++    instrumentos: bool | None = None,
++    modulaciones: bool | None = None,
+ ) -> ResultadoSMC:
+     """Genera una pieza con N partículas sincronizadas por compás y control formal."""
+     if particulas < 1:
+         raise ValueError(f"particulas debe ser >= 1 (llegó {particulas})")
++    voc = _resolver_vocab(model, voc, instrumentos=instrumentos, modulaciones=modulaciones)
+     ranuras = expandir_plan(plan, compases_seccion) if plan.strip() else []
+     total_compases = len(ranuras) if ranuras else max_compases
+     hay_restr_compas = bool(ranuras) or restriccion is not None
+@@ -639,7 +644,8 @@
+         notas = dec.notas()
+         base = os.path.join(a.out, f"muestra_{k:02d}")
+         if notas:
+-            a_midi(notas, base + ".mid", tempo_bpm=dec.tempo)
++            progs = dec.programas or None
++            a_midi(notas, base + ".mid", tempo_bpm=dec.tempo, programas=progs)
+             if a.wav:
+                 y_plano = (
+                     midi_a_audio_fluidsynth(base + ".mid", a.soundfont, reverb=False, ejecutable=a.fluidsynth)
+@@ -650,7 +656,7 @@
+                 inicios = list(dec.inicios)
+                 largos = [y - x for x, y in zip(inicios, inicios[1:], strict=False)] + [dec.bl]
+                 it = interpretar(notas, inicios, largos, tempo_bpm=dec.tempo, estilo=ESTILOS[a.interpretar], semilla=k)
+-                a_midi_eventos(it.eventos, f"{base}_{a.interpretar}.mid")
++                a_midi_eventos(it.eventos, f"{base}_{a.interpretar}.mid", programas=progs)
+                 if a.wav:
+                     y_it = (
+                         midi_a_audio_fluidsynth(f"{base}_{a.interpretar}.mid", a.soundfont, reverb=True, ejecutable=a.fluidsynth)
+diff --git a/fuga/tokenizer.py b/fuga/tokenizer.py
+--- a/fuga/tokenizer.py
++++ b/fuga/tokenizer.py
+@@ -11,6 +11,7 @@
+ import bisect
+ import math
+ import warnings
++from collections.abc import Sequence
+ from dataclasses import dataclass, field
+ 
+ MAX_POS = 192          # ticks dentro de un compás (16 negras a 12 tpq)
+@@ -40,7 +41,7 @@
+ 
+ 
+ class Vocab:
+-    def __init__(self, estilos: list[str]):
++    def __init__(self, estilos: list[str], instrumentos: bool = False, modulaciones: bool = False):
+         t = ["<pad>", "<bos>", "<eos>", "BAR", "ECO", "ECOR"]
+         t += [f"STY_{e}" for e in estilos]
+         t += [f"KEY_{k}_{m}" for m in ("major", "minor") for k in range(12)]
+@@ -54,9 +55,13 @@
+         t += [f"FROM_{i}" for i in range(MAX_PARTES)]
+         t += [f"TRC_{i}" for i in range(-12, 13)]
+         t += [f"TRD_{i}" for i in range(-7, 8)]
++        if instrumentos:
++            t += [f"PROG_{i}" for i in range(128)]
+         self.itos = t
+         self.stoi = {s: i for i, s in enumerate(t)}
+         self.estilos = estilos
++        self.instrumentos = bool(instrumentos)
++        self.modulaciones = bool(modulaciones)
+ 
+     def __len__(self):
+         return len(self.itos)
+@@ -143,11 +148,51 @@
+     return tonica if tonica <= 5 else tonica - 12
+ 
+ 
+-def segmentar(pieza: dict, t: int = 0, relativo: bool = False):
++def programas_de(programas) -> dict[int, int]:
++    """Normaliza programas GM por parte (0..127); ignora valores negativos (p. ej. percusión -1)."""
++    if not programas:
++        return {}
++    pares = programas.items() if isinstance(programas, dict) else enumerate(programas)
++    out: dict[int, int] = {}
++    for p, prog in pares:
++        pi = int(p)
++        vi = int(prog)
++        if 0 <= pi < MAX_PARTES and vi >= 0:
++            out[pi] = min(127, vi)
++    return out
++
++
++def marcos_de(pieza: dict, ini: Sequence[int], t: int = 0, modulaciones: bool = False) -> list[tuple[int, str]]:
++    """Marco tonal `(tonica, modo)` activo en cada compás de `ini`."""
++    modo0 = pieza["modo"] if pieza.get("modo") in ("major", "minor") else "major"
++    ton0 = (int(pieza["tonica"]) + t) % 12
++    mods = pieza.get("modulaciones") if modulaciones else None
++    if not mods:
++        return [(ton0, modo0)] * len(ini)
++    cambios = sorted(
++        (int(tk), (int(ton) + t) % 12, str(mod))
++        for tk, ton, mod in mods
++        if str(mod) in ("major", "minor")
++    )
++    if not cambios:
++        return [(ton0, modo0)] * len(ini)
++    out: list[tuple[int, str]] = []
++    idx = 0
++    cur = (ton0, modo0)
++    for tick_b in ini:
++        while idx < len(cambios) and cambios[idx][0] <= tick_b:
++            cur = (cambios[idx][1], cambios[idx][2])
++            idx += 1
++        out.append(cur)
++    return out
++
++
++def segmentar(pieza: dict, t: int = 0, relativo: bool = False, modulaciones: bool = False):
+     """Devuelve (largos, segs) con segs[b][p] = [(pos, pitch, dur_cuantizada)] ordenado.
+ 
+     relativo=True: alturas relativas a la tónica (pitch − desplazamiento), sin pérdida."""
+     ini, largos = compases_de(pieza)
++    marcos = marcos_de(pieza, ini, t=t, modulaciones=modulaciones)
+     segs = [dict() for _ in ini]
+     fuera = 0
+     for on, dur, pitch, parte in pieza["notas"]:
+@@ -157,8 +202,10 @@
+         pos = on - ini[b]
+         if pos >= largos[b]:
+             continue
+-        q = pitch + t - (desplazamiento_tonica((pieza["tonica"] + t) % 12) if relativo else 0)
+-        if 0 <= q <= 127:
++        p_abs = pitch + t
++        desp = desplazamiento_tonica(marcos[b][0]) if relativo else 0
++        q = p_abs - desp
++        if 0 <= p_abs <= 127 and 0 <= q <= 127:
+             segs[b].setdefault(parte, []).append((pos, q, DUR_BINS[bin_dur(dur)]))
+         else:
+             fuera += 1
+@@ -194,6 +241,22 @@
+             ult = pos
+         out += [voc[f"PITCH_{pitch}"], voc[f"DUR_{bin_dur(dur)}"]]
+     return out
++
++
++def _literal_con_mascara(voc: Vocab, seg, b: int, ataques_sin_perdida: set[tuple[int, int]] | None) -> tuple[list[int], list[int]]:
++    if not ataques_sin_perdida:
++        toks = literal(voc, seg)
++        return toks, [1] * len(toks)
++    out, msk, ult = [], [], None
++    for pos, pitch, dur in seg:
++        m_nota = 0 if (b, pos) in ataques_sin_perdida else 1
++        if pos != ult:
++            out.append(voc[f"POS_{pos}"])
++            msk.append(m_nota)
++            ult = pos
++        out += [voc[f"PITCH_{pitch}"], voc[f"DUR_{bin_dur(dur)}"]]
++        msk += [m_nota, m_nota]
++    return out, msk
+ 
+ 
+ def _buscar_eco(segs, b, p, tonica, modo, b0):
+@@ -226,17 +289,21 @@
+ 
+ def codificar(pieza: dict, voc: Vocab, t: int = 0, eco: bool = True, b0: int = 0,
+               max_tokens: int | None = None, segmentado=None, b1: int | None = None,
+-              relativo: bool = False, fantasma: bool = False) -> tuple[Codigo, int]:
++              relativo: bool = False, fantasma: bool = False,
++              ataques_sin_perdida: set[tuple[int, int]] | None = None) -> tuple[Codigo, int]:
+     """Codifica compases [b0, b1) o hasta llenar max_tokens (cortando en límite de compás).
+ 
+     fantasma=True: tras cada ECO/ECOR se materializa el contenido referido como tokens literales sin pérdida.
+     Returns (Codigo, compás siguiente no incluido)."""
+-    largos, segs = segmentado or segmentar(pieza, t, relativo)
++    largos, segs = segmentado or segmentar(pieza, t, relativo, modulaciones=voc.modulaciones)
+     n_total = len(segs)
+     if b1 is not None:
+         segs, largos = segs[:b1], largos[:b1]
+-    tonica_abs, modo = (pieza["tonica"] + t) % 12, pieza["modo"]
+-    tonica = 0 if relativo else tonica_abs   # en modo relativo la escala se calcula sobre Do
++    ini_full, _ = compases_de(pieza)
++    marcos = marcos_de(pieza, ini_full, t=t, modulaciones=voc.modulaciones)
++    tonica_abs, modo = marcos[b0] if b0 < len(marcos) else ((pieza["tonica"] + t) % 12, pieza["modo"])
++    progs = programas_de(pieza.get("programas")) if voc.instrumentos else {}
++    prog_prev: dict[int, int] = {}
+     c = Codigo()
+     sty = f"STY_{pieza['fuente']}"
+     if sty not in voc.stoi:
+@@ -249,35 +316,47 @@
+     b = b0
+     while b < len(segs):
+         bi = b - b0 + 1  # compás 0 = cabecera
++        ton_b, modo_b = marcos[b] if b < len(marcos) else (tonica_abs, modo)
+         tok = [voc["BAR"]]
+         if largos[b] != bl_prev:
+             tok.append(voc[f"BL_{largos[b]}"])
++        if voc.modulaciones and (ton_b, modo_b) != (tonica_abs, modo):
++            tok.append(voc[f"KEY_{ton_b}_{modo_b}"])
++            tonica_abs, modo = ton_b, modo_b
++        tonica = 0 if relativo else tonica_abs   # en modo relativo la escala se calcula sobre Do
+         msk = [1] * len(tok)
+         st = {"lit": 0, "eco": 0, "ecor": 0}
+         n_notas = 0
+         for p in sorted(segs[b]):
+             seg = segs[b][p]
+             n_notas += len(seg)
++            cab_p = [voc[f"PART_{p}"]]
++            if voc.instrumentos:
++                pg = progs.get(p, 0)
++                if prog_prev.get(p) != pg:
++                    cab_p.append(voc[f"PROG_{pg}"])
++                    prog_prev[p] = pg
+             ref = _buscar_eco(segs, b, p, tonica, modo, b0) if eco else None
+             if ref and ref[0] == "ECO":
+                 _, d, q, tipo, k = ref
+-                nuevos = [voc[f"PART_{p}"], voc["ECO"], voc[f"DIST_{d}"], voc[f"FROM_{q}"], voc[f"{tipo}_{k}"]]
++                nuevos = cab_p + [voc["ECO"], voc[f"DIST_{d}"], voc[f"FROM_{q}"], voc[f"{tipo}_{k}"]]
+                 fant = literal(voc, seg) if fantasma else []
+                 st["eco"] += 1
+                 tok += nuevos + fant
+                 msk += [1] * len(nuevos) + [0] * len(fant)
+             elif ref:
+                 _, d, q = ref
+-                cab_r = [voc[f"PART_{p}"], voc["ECOR"], voc[f"DIST_{d}"], voc[f"FROM_{q}"]]
++                cab_r = cab_p + [voc["ECOR"], voc[f"DIST_{d}"], voc[f"FROM_{q}"]]
+                 fant = literal(voc, segs[b - d][q]) if fantasma else []
+                 alt = [voc[f"PITCH_{x[1]}"] for x in seg]
++                msk_alt = [0 if (ataques_sin_perdida and (b, x[0]) in ataques_sin_perdida) else 1 for x in seg]
+                 tok += cab_r + fant + alt
+-                msk += [1] * len(cab_r) + [0] * len(fant) + [1] * len(alt)
++                msk += [1] * len(cab_r) + [0] * len(fant) + msk_alt
+                 st["ecor"] += 1
+             else:
+-                nuevos = [voc[f"PART_{p}"]] + literal(voc, seg)
+-                tok += nuevos
+-                msk += [1] * len(nuevos)
++                lit_toks, lit_msk = _literal_con_mascara(voc, seg, b, ataques_sin_perdida)
++                tok += cab_p + lit_toks
++                msk += [1] * len(cab_p) + lit_msk
+                 st["lit"] += 1
+         if max_tokens and len(c.ids) + len(tok) + 1 > max_tokens:
+             if b == b0:  # un compás que no cabe: se trunca
+@@ -312,6 +391,9 @@
+         self.cola: list[int] = []
+         self.tras_cola = None
+         self.desp = 0
++        self.desps: list[int] = []
++        self.marcos: list[tuple[int, str]] = []
++        self.programas: dict[int, int] = {}
+         self.tonica_abs = 0
+         self.fase = "bos"
+         self.tonica, self.modo, self.tempo = 0, "major", 90.0
+@@ -327,8 +409,10 @@
+         self.pend = None         # estado de ECO/ECOR en curso
+         self.fin = False
+         r = voc.rango
+-        self.R = {k: r(k) for k in ("STY_", "KEY_", "TEMPO_", "BL_", "PART_", "POS_", "PITCH_", "DUR_",
+-                                    "DIST_", "FROM_", "TRC_", "TRD_")}
++        prefs = ("STY_", "KEY_", "TEMPO_", "BL_", "PART_", "POS_", "PITCH_", "DUR_", "DIST_", "FROM_", "TRC_", "TRD_")
++        if voc.instrumentos:
++            prefs += ("PROG_",)
++        self.R = {k: r(k) for k in prefs}
+ 
+     def _ids(self, pref, lo=None, hi=None):
+         a, b = self.R[pref]
+@@ -360,14 +444,19 @@
+             return self._ids("TEMPO_")
+         cierre = [v["BAR"]] + ([v["<eos>"]] if self.bar >= 0 else [])
+         partes = self._ids("PART_", self.p + 1) if self.bar >= 0 else []
++        keys_mod = self._ids("KEY_") if (v.modulaciones and self.bar >= 0) else []
+         if f == "post_bar":
+-            return self._ids("BL_") + partes + cierre
++            return self._ids("BL_") + keys_mod + partes + cierre
+         if f == "post_bl":
++            return keys_mod + partes + cierre
++        if f == "post_key":
+             return partes + cierre
+-        if f == "part":
++        if f in ("part", "part_prog"):
+             out = [v[f"POS_{i}"] for i in range(self.bl)]
+             if self.eco and self._fuentes_validas(None):
+                 out += [v["ECO"], v["ECOR"]]
++            if f == "part_prog":
++                return self._ids("PROG_") + out
+             return out
+         if f == "pos":
+             return self._alturas()
+@@ -445,15 +534,36 @@
+                 self.inicio += self.bl
+             self.bar += 1
+             self.inicios.append(self.inicio)
++            self.desps.append(self.desp)
++            self.marcos.append((self.tonica_abs, self.modo))
+             self.segs.append({})
+             self.p, self.fase = -1, "post_bar"
+         elif s.startswith("BL_"):
+             self.bl = int(s[3:])
+             self.fase = "post_bl"
++        elif s.startswith("KEY_") and f in ("post_bar", "post_bl") and self.bar >= 0 and self.v.modulaciones:
++            _, k, m = s.split("_")
++            self.tonica_abs, self.modo = int(k), m
++            if self.relativo:
++                self.desp = desplazamiento_tonica(self.tonica_abs)
++                self.tonica = 0
++            else:
++                self.desp = 0
++                self.tonica = self.tonica_abs
++            self.desps[self.bar] = self.desp
++            self.marcos[self.bar] = (self.tonica_abs, self.modo)
++            self.fase = "post_key"
+         elif s.startswith("PART_"):
+             self.p = int(s[5:])
+             self.segs[self.bar][self.p] = []
+-            self.ult_pos, self.ult_pitch, self.fase = -1, -1, "part"
++            if self.v.instrumentos:
++                self.programas.setdefault(self.p, 0)
++                self.ult_pos, self.ult_pitch, self.fase = -1, -1, "part_prog"
++            else:
++                self.ult_pos, self.ult_pitch, self.fase = -1, -1, "part"
++        elif s.startswith("PROG_") and f == "part_prog":
++            self.programas[self.p] = int(s[5:])
++            self.fase = "part"
+         elif s.startswith("POS_"):
+             self.ult_pos, self.ult_pitch, self.fase = int(s[4:]), -1, "pos"
+         elif s.startswith("PITCH_") and f in ("pos", "dur"):
+@@ -496,9 +606,10 @@
+     def notas(self) -> list[tuple[int, int, int, int]]:
+         out = []
+         for b, segs in enumerate(self.segs):
++            desp_b = self.desps[b] if b < len(self.desps) else self.desp
+             for p, seg in segs.items():
+                 for pos, pitch, dur in seg:
+-                    out.append((self.inicios[b] + pos, dur, pitch + self.desp, p))
++                    out.append((self.inicios[b] + pos, dur, pitch + desp_b, p))
+         return sorted(out)
+ 
+ 
+diff --git a/fuga/train.py b/fuga/train.py
+--- a/fuga/train.py
++++ b/fuga/train.py
+@@ -12,11 +12,12 @@
+ import pickle
+ import random
+ import time
++import warnings
+ 
+ import torch
+ import torch.nn.functional as F
+ 
+-from .data import cargar, colar, lotes, particion, secuencias, trozos_eval
++from .data import CUBETAS_DEFECTO, cargar, colar, lotes, particion, secuencias, trozos_eval
+ from .model import Transformer, config, config_guardable, contar_parametros
+ from .tokenizer import Vocab
+ 
+@@ -37,10 +38,57 @@
+     return torch.device(nombre)
+ 
+ 
+-def guardar_modelo(model, c, estilos, modo: str, ruta: str) -> None:
++def guardar_modelo(
++    model,
++    c,
++    estilos,
++    modo: str,
++    ruta: str,
++    instrumentos: bool = False,
++    modulaciones: bool = False,
++) -> None:
+     """Checkpoint portable: pesos en CPU, config sin flags de ejecucion, estilos y modo."""
+     estado = {k: v.detach().cpu() for k, v in model.state_dict().items()}
+-    torch.save({"modelo": estado, "config": config_guardable(c), "estilos": estilos, "modo": modo}, ruta)
++    carga = {"modelo": estado, "config": config_guardable(c), "estilos": estilos, "modo": modo}
++    inst = bool(instrumentos or (c.extra or {}).get("instrumentos", False))
++    mod = bool(modulaciones or (c.extra or {}).get("modulaciones", False))
++    if inst or mod:
++        carga["instrumentos"] = inst
++        carga["modulaciones"] = mod
++    torch.save(carga, ruta)
++
++
++def preparar_compile(model, dev: torch.device, bf16: bool):
++    """Compila el modelo con torch.compile y verifica con una sonda; cae a eager con aviso si falla."""
++    cpu_rng = torch.get_rng_state()
++    cuda_rng = torch.cuda.get_rng_state(dev) if dev.type == "cuda" else None
++    era_train = model.training
++    try:
++        compilado = torch.compile(model, dynamic=False)
++        model.eval()
++        ids_p = torch.zeros((1, min(16, model.c.ctx)), dtype=torch.long, device=dev)
++        pos_p = torch.zeros((1, 2, ids_p.shape[1]), dtype=torch.long, device=dev)
++        with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=bf16):
++            out = compilado(ids_p, pos_p)
++        (out.float().sum() * 0.0).backward()
++        model.zero_grad(set_to_none=True)
++        model.train(era_train)
++        torch.set_rng_state(cpu_rng)
++        if cuda_rng is not None:
++            torch.cuda.set_rng_state(cuda_rng, dev)
++        return compilado, {"solicitado": True, "activo": True, "backend": "inductor", "error": None}
++    except Exception as exc:
++        if hasattr(torch, "_dynamo"):
++            torch._dynamo.reset()
++        model.zero_grad(set_to_none=True)
++        model.train(era_train)
++        torch.set_rng_state(cpu_rng)
++        if cuda_rng is not None:
++            torch.cuda.set_rng_state(cuda_rng, dev)
++        msg = f"torch.compile no disponible ({type(exc).__name__}: {exc}); usando modo eager"
++        warnings.warn(msg, RuntimeWarning, stacklevel=2)
++        print(f"AVISO --compile: {msg}", flush=True)
++        return model, {"solicitado": True, "activo": False, "backend": "eager_fallback", "error": msg[:300]}
+ 
+ 
+ @torch.no_grad()
+@@ -48,11 +96,12 @@
+     """Σ NLL (bits) de todos los tokens tras <bos> / Σ notas, en fp32 (TF32 si está activo) en el dispositivo del modelo."""
+     model.eval()
+     dev = next(model.parameters()).device
++    ctx = getattr(getattr(model, "c", None), "ctx", None)
+     nll, notas, toks = 0.0, 0, 0
+     seqs = [(a, c, p) for a, c, p, _ in trozos]
+     for i in range(0, len(seqs), lote):
+         idx = list(range(i, min(i + lote, len(seqs))))
+-        ids, pos, m = (x.to(dev) for x in colar(seqs, idx))
++        ids, pos, m = (x.to(dev) for x in colar(seqs, idx, ctx=ctx))
+         lg = model(ids, pos)[:, :-1]
+         obj = ids[:, 1:]
+         mm = m[:, 1:]
+@@ -98,6 +147,13 @@
+     ap.add_argument("--zspace_mejor", action="store_true",
+                     help="guarda también en Z-Space cada nuevo modelo_mejor.pt aunque el paso no sea múltiplo de --guardar_cada")
+     ap.add_argument("--inicial", default="", help="checkpoint .pt del que partir (arranque en caliente; el optimizador empieza de cero)")
++    ap.add_argument("--instrumentos", action="store_true", help="habilita tokens GM PROG_0..PROG_127 por parte (Vocab v2)")
++    ap.add_argument("--modulaciones", action="store_true", help="habilita tokens KEY_* seccionales en fronteras de compas (Vocab v2)")
++    ap.add_argument("--compile", action="store_true", help="activa torch.compile con formas fijas de cubeta y fallback limpio")
++    ap.add_argument("--sin_cubetas", action="store_true", help="desactiva acolchado por cubetas de longitud")
++    ap.add_argument("--goldfish_k", type=int, default=0, help="enmascara 1/k ataques idiosincraticos invariantes (0 = desactivado)")
++    ap.add_argument("--goldfish_df_max", type=int, default=3, help="frecuencia documental maxima por cluster para aplicar Goldfish")
++    ap.add_argument("--goldfish_sal", default="fuga-gim-v1", help="sal determinista para la mascara Goldfish")
+     a = ap.parse_args(argv)
+     assert a.minutos or a.pasos, "fija --minutos o --pasos"
+     torch.manual_seed(a.semilla)
+@@ -115,22 +171,41 @@
+     t0 = time.time()
+     if a.cache and os.path.exists(a.cache):
+         with open(a.cache, "rb") as fc:
+-            seqs, ev, estilos = pickle.load(fc)
+-        voc = Vocab(estilos)
++            cargado = pickle.load(fc)
++        if len(cargado) == 4:
++            seqs, ev, estilos, meta_c = cargado
++            voc = Vocab(estilos, instrumentos=bool(meta_c.get("instrumentos", a.instrumentos)),
++                        modulaciones=bool(meta_c.get("modulaciones", a.modulaciones)))
++        else:
++            seqs, ev, estilos = cargado
++            voc = Vocab(estilos, instrumentos=a.instrumentos, modulaciones=a.modulaciones)
+     else:
+         piezas = cargar(a.datos)
+         if a.max_piezas:
+             piezas = piezas[: a.max_piezas]
+         estilos = sorted({p["fuente"] for p in piezas})
+-        voc = Vocab(estilos)
++        voc = Vocab(estilos, instrumentos=a.instrumentos, modulaciones=a.modulaciones)
+         tr = [p for p in piezas if particion(p) == "train"]
+         va = [p for p in piezas if particion(p) == "val"]
+-        seqs = secuencias(tr, voc, repr_, a.ctx, n_transp=a.n_transp, relativo=relativo)
++        seqs = secuencias(
++            tr,
++            voc,
++            repr_,
++            a.ctx,
++            n_transp=a.n_transp,
++            relativo=relativo,
++            goldfish_k=a.goldfish_k,
++            goldfish_df_max=a.goldfish_df_max,
++            goldfish_sal=a.goldfish_sal,
++        )
+         ev = trozos_eval(va, voc, a.ctx, relativo)[repr_]
+         del piezas, tr, va
+         if a.cache:
+             with open(a.cache, "wb") as fc:
+-                pickle.dump((seqs, ev, estilos), fc)
++                if a.instrumentos or a.modulaciones or a.goldfish_k > 0:
++                    pickle.dump((seqs, ev, estilos, {"instrumentos": a.instrumentos, "modulaciones": a.modulaciones, "goldfish_k": a.goldfish_k}), fc)
++                else:
++                    pickle.dump((seqs, ev, estilos), fc)
+     print(f"secuencias={len(seqs)} tokens={sum(len(s[0]) for s in seqs)} val_trozos={len(ev)} "
+           f"prep={time.time()-t0:.0f}s", flush=True)
+     if a.solo_preparar:
+@@ -139,6 +214,8 @@
+     kw = {"ctx": a.ctx, "dropout": a.dropout, "ckpt": a.ckpt}
+     if a.kv_compas is not None:
+         kw["kv_compas"] = a.kv_compas
++    if a.instrumentos or a.modulaciones:
++        kw["extra"] = {"instrumentos": bool(a.instrumentos), "modulaciones": bool(a.modulaciones)}
+     c = config(a.preset, vocab=len(voc), **kw)
+     model = Transformer(c).to(dev)
+     if a.inicial:
+@@ -146,6 +223,8 @@
+         assert ini["config"] == config_guardable(c), "el checkpoint inicial no coincide con la configuracion"
+         model.load_state_dict({k: v.to(torch.float32) for k, v in ini["modelo"].items()})
+         print(f"pesos iniciales de {a.inicial}", flush=True)
++    model_exec, info_compile = (preparar_compile(model, dev, bf16) if a.compile
++                                else (model, {"solicitado": False, "activo": False, "backend": "eager", "error": None}))
+     n_par = contar_parametros(model)
+     print(f"parámetros={n_par/1e6:.2f}M vocab={len(voc)} device={dev} precision={'bf16' if bf16 else 'fp32'}",
+           flush=True)
+@@ -155,12 +234,28 @@
+                              {"params": nodecay, "weight_decay": 0.0}], lr=a.lr, betas=(0.9, 0.95))
+ 
+     log = {"args": vars(a), "parametros": n_par, "vocab": len(voc), "device": str(dev),
+-           "precision": "bf16" if bf16 else "fp32", "curva": [], "val": []}
++           "precision": "bf16" if bf16 else "fp32", "compile": info_compile, "curva": [], "val": []}
++    if a.goldfish_k > 0:
++        toks_obj = sum(max(0, len(s[0]) - 1) for s in seqs)
++        toks_sup = sum((max(0, len(s[0]) - 1) if s[2] is None else int(s[2][1:].sum())) for s in seqs)
++        log["goldfish"] = {
++            "k": a.goldfish_k,
++            "df_max": a.goldfish_df_max,
++            "sal": a.goldfish_sal,
++            "tokens_objetivo": toks_obj,
++            "tokens_supervisados": toks_sup,
++            "fraccion_enmascarada": (toks_obj - toks_sup) / max(1, toks_obj),
++        }
+     almacen = None
++    extra_ckpt = {"config": config_guardable(c), "estilos": estilos, "modo": a.modo}
++    if a.instrumentos or a.modulaciones:
++        extra_ckpt["instrumentos"] = bool(a.instrumentos)
++        extra_ckpt["modulaciones"] = bool(a.modulaciones)
+     if a.guardar_cada:
+         from .zcheckpoints import AlmacenZ
+         almacen = AlmacenZ(a.zspace or os.path.join(a.out, "zspace"), dtype=a.zspace_dtype)
+         log["zspace"] = {"raiz": almacen.raiz, "dtype": almacen.dtype, "guardar_cada": a.guardar_cada, "versiones": almacen.versiones}
++    cubetas_act = None if a.sin_cubetas else CUBETAS_DEFECTO
+     paso, tok_vistos, t_ini = 0, 0, time.time()
+     presupuesto = a.minutos * 60
+     hecho, mejor_bpn = False, float("inf")
+@@ -172,12 +267,12 @@
+                 break
+             for g in opt.param_groups:
+                 g["lr"] = lr_wsd(f, a.lr)
+-            ids, pos, m = (x.to(dev, non_blocking=True) for x in colar(seqs, idx))
++            ids, pos, m = (x.to(dev, non_blocking=True) for x in colar(seqs, idx, cubetas=cubetas_act, ctx=a.ctx))
+             with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=bf16):
+-                lg = model(ids, pos)[:, :-1]
++                lg = model_exec(ids, pos)[:, :-1]
+             obj, mm = ids[:, 1:], m[:, 1:]
+             per = F.cross_entropy(lg.float().reshape(-1, lg.shape[-1]), obj.reshape(-1), reduction="none").view_as(obj)
+-            loss = (per * mm).sum() / mm.sum()
++            loss = (per * mm).sum() / mm.sum().clamp_min(1)
+             opt.zero_grad(set_to_none=True)
+             loss.backward()
+             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+@@ -196,21 +291,22 @@
+                 if a.guardar_mejor and v["bits_por_nota"] < mejor_bpn:
+                     mejor_bpn = v["bits_por_nota"]
+                     log["mejor"] = {"paso": paso, **v}
+-                    guardar_modelo(model, c, estilos, a.modo, os.path.join(a.out, "modelo_mejor.pt"))
++                    guardar_modelo(model, c, estilos, a.modo, os.path.join(a.out, "modelo_mejor.pt"),
++                                   instrumentos=a.instrumentos, modulaciones=a.modulaciones)
+                     nuevo_mejor = True
+             if almacen is not None and (paso % a.guardar_cada == 0 or (a.zspace_mejor and nuevo_mejor)):
+                 t_z = time.time()
+-                v_z = almacen.guardar(model.state_dict(), paso,
+-                                      {"config": config_guardable(c), "estilos": estilos, "modo": a.modo})
++                v_z = almacen.guardar(model.state_dict(), paso, extra_ckpt)
+                 print(f"  zspace v{v_z['version']} paso {paso}: +{v_z['bytes_version']/1e6:.1f} MB, "
+                       f"tienda {v_z['bytes_tienda']/1e6:.1f} MB, {time.time()-t_z:.1f}s", flush=True)
+     v = bits_por_nota(model, ev)
+     log["final"] = {"paso": paso, "tokens_vistos": tok_vistos, "segundos": round(time.time() - t_ini), **v}
+     print("FINAL", json.dumps(log["final"]), flush=True)
+-    guardar_modelo(model, c, estilos, a.modo, os.path.join(a.out, "modelo.pt"))
++    guardar_modelo(model, c, estilos, a.modo, os.path.join(a.out, "modelo.pt"),
++                   instrumentos=a.instrumentos, modulaciones=a.modulaciones)
+     if almacen is not None:
+         if not almacen.versiones or almacen.versiones[-1]["paso"] != paso:          # ultima version = modelo final
+-            almacen.guardar(model.state_dict(), paso, {"config": config_guardable(c), "estilos": estilos, "modo": a.modo})
++            almacen.guardar(model.state_dict(), paso, extra_ckpt)
+         almacen.cerrar()
+     with open(os.path.join(a.out, "log.json"), "w") as fo:
+         json.dump(log, fo, indent=1)
+diff --git a/scripts/ensayo_paso4.py b/scripts/ensayo_paso4.py
+new file mode 100644
+--- /dev/null
++++ b/scripts/ensayo_paso4.py
+@@ -0,0 +1,825 @@
++"""Ensayo pre-registrado del Paso 4 (`ensayo/prerregistro_paso4.md`): KP1..KP4.
++
++Uso:
++    python scripts/ensayo_paso4.py --datos data/corpus_pd.jsonl --out ensayo/paso4_resultados.json
++"""
++from __future__ import annotations
++
++import argparse
++import csv
++import importlib
++import json
++import math
++import os
++import random
++import statistics
++import sys
++import tempfile
++import time
++import zipfile
++from pathlib import Path
++
++import mido
++import numpy as np
++import torch
++import torch.nn.functional as F
++
++SEMILLA = 20261213
++
++
++def _mods():
++    raiz = str(Path(__file__).resolve().parents[1])
++    if raiz not in sys.path:
++        sys.path.insert(0, raiz)
++    return (
++        importlib.import_module("fuga.data"),
++        importlib.import_module("fuga.gim"),
++        importlib.import_module("fuga.model"),
++        importlib.import_module("fuga.sample"),
++        importlib.import_module("fuga.tokenizer"),
++        importlib.import_module("fuga.train"),
++        importlib.import_module("scripts.extraer_pdmx"),
++    )
++
++
++def _vocab_v02_referencia(estilos: list[str], tok) -> list[str]:
++    t = ["<pad>", "<bos>", "<eos>", "BAR", "ECO", "ECOR"]
++    t += [f"STY_{e}" for e in estilos]
++    t += [f"KEY_{k}_{m}" for m in ("major", "minor") for k in range(12)]
++    t += [f"TEMPO_{i}" for i in range(tok.TEMPO_BINS)]
++    t += [f"BL_{i}" for i in range(1, tok.MAX_POS + 1)]
++    t += [f"PART_{i}" for i in range(tok.MAX_PARTES)]
++    t += [f"POS_{i}" for i in range(tok.MAX_POS)]
++    t += [f"PITCH_{i}" for i in range(128)]
++    t += [f"DUR_{i}" for i in range(len(tok.DUR_BINS))]
++    t += [f"DIST_{i}" for i in range(tok.MAX_DIST + 1)]
++    t += [f"FROM_{i}" for i in range(tok.MAX_PARTES)]
++    t += [f"TRC_{i}" for i in range(-12, 13)]
++    t += [f"TRD_{i}" for i in range(-7, 8)]
++    return t
++
++
++def _pieza_v2_sintetica(semilla: int, tok) -> dict:
++    rnd = random.Random(semilla)
++    n_partes = 2 + (semilla % 3)
++    compases = 12
++    ton0 = (semilla * 5) % 12
++    mod0 = "major" if semilla % 2 == 0 else "minor"
++    ton1 = (ton0 + 7) % 12
++    mod1 = "minor" if mod0 == "major" else "major"
++    ton2 = (ton0 + 5) % 12
++    mod2 = mod0
++    modulaciones = [[4 * 48, ton1, mod1], [8 * 48, ton2, mod2]]
++    programas = {p: (40 + p * 16 + semilla) % 128 for p in range(n_partes)}
++
++    notas = []
++    escala0 = tok.ESCALAS[mod0]
++    escala1 = tok.ESCALAS[mod1]
++    base_motivo = [(0, 0, 12), (12, 2, 12), (24, 4, 6), (30, 5, 6), (36, 4, 12)]
++
++    for b in range(compases):
++        t_bar = b * 48
++        ton_b, mod_b = (ton0, mod0) if b < 4 else (ton1, mod1) if b < 8 else (ton2, mod2)
++        esc_b = escala0 if b < 4 else escala1 if b < 8 else tok.ESCALAS[mod2]
++        for p in range(n_partes):
++            octava = 48 + 12 * (p % 2) + (ton_b if b % 3 != 1 else ton0)
++            if b % 4 == 1 and b > 0:
++                for o, g, d in base_motivo:
++                    pit = 48 + 12 * (p % 2) + ton0 + esc_b[g % 7] + 2
++                    notas.append((t_bar + o, d, pit, p))
++            elif b % 4 == 2 and b >= 2:
++                shift = 1 if p == 0 else 0
++                for o, g, d in base_motivo:
++                    pit = 48 + 12 * (p % 2) + ton_b + esc_b[(g + shift) % 7]
++                    notas.append((t_bar + o, d, pit, p))
++            else:
++                for o, g, d in base_motivo:
++                    extra = 0 if b == 0 else rnd.choice([0, 2, 4, 7])
++                    pit = max(36, min(92, octava - ton_b + esc_b[g % 7] + ton_b + (extra if b % 4 == 3 else 0)))
++                    notas.append((t_bar + o, d, pit, p))
++
++    return {
++        "id": f"v2_sint_{semilla}#0",
++        "fuente": "sint",
++        "tpq": 12,
++        "compases": [b * 48 for b in range(compases)],
++        "tonica": ton0,
++        "modo": mod0,
++        "modulaciones": modulaciones,
++        "tempo": 96.0 + (semilla % 5) * 6.0,
++        "partes": n_partes,
++        "programas": programas,
++        "notas": sorted(notas),
++    }
++
++
++def _escribir_musicxml(ruta: Path, n_idx: int, comprimido: bool) -> None:
++    fifths1 = 0 if n_idx % 2 == 0 else 1
++    fifths2 = 2 if n_idx % 2 == 0 else -1
++    prog0 = 41 + n_idx
++    prog1 = 43 + n_idx
++    xml = f"""<?xml version="1.0" encoding="UTF-8"?>
++<score-partwise version="3.1">
++  <part-list>
++    <score-part id="P1">
++      <part-name>Violin</part-name>
++      <midi-instrument id="P1-I1"><midi-program>{prog0}</midi-program></midi-instrument>
++    </score-part>
++    <score-part id="P2">
++      <part-name>Cello</part-name>
++      <midi-instrument id="P2-I1"><midi-program>{prog1}</midi-program></midi-instrument>
++    </score-part>
++  </part-list>
++  <part id="P1">
++    <measure number="1">
++      <attributes>
++        <divisions>4</divisions>
++        <key><fifths>{fifths1}</fifths><mode>major</mode></key>
++        <time><beats>4</beats><beat-type>4</beat-type></time>
++      </attributes>
++      <direction><sound tempo="108"/></direction>
++      <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration></note>
++      <note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration></note>
++      <note><pitch><step>G</step><octave>5</octave></pitch><duration>4</duration></note>
++      <note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration></note>
++    </measure>
++    <measure number="2">
++      <attributes><key><fifths>{fifths2}</fifths><mode>minor</mode></key></attributes>
++      <note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration></note>
++      <note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration></note>
++      <note><pitch><step>F</step><alter>1</alter><octave>5</octave></pitch><duration>8</duration></note>
++    </measure>
++  </part>
++  <part id="P2">
++    <measure number="1">
++      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
++      <note><pitch><step>C</step><octave>3</octave></pitch><duration>8</duration></note>
++      <note><pitch><step>G</step><octave>3</octave></pitch><duration>8</duration></note>
++    </measure>
++    <measure number="2">
++      <note><pitch><step>B</step><octave>2</octave></pitch><duration>8</duration></note>
++      <note><pitch><step>F</step><alter>1</alter><octave>3</octave></pitch><duration>8</duration></note>
++    </measure>
++  </part>
++</score-partwise>
++"""
++    if comprimido:
++        container = """<?xml version="1.0" encoding="UTF-8"?>
++<container><rootfiles><rootfile full-path="score.musicxml"/></rootfiles></container>"""
++        with zipfile.ZipFile(ruta, "w", compression=zipfile.ZIP_DEFLATED) as zf:
++            zf.writestr("META-INF/container.xml", container)
++            zf.writestr("score.musicxml", xml)
++    else:
++        ruta.write_text(xml, encoding="utf-8")
++
++
++def _escribir_midi(ruta: Path, n_idx: int) -> None:
++    mid = mido.MidiFile(ticks_per_beat=480)
++    tr0 = mido.MidiTrack()
++    tr1 = mido.MidiTrack()
++    mid.tracks.extend([tr0, tr1])
++    tr0.append(mido.MetaMessage("set_tempo", tempo=500000, time=0))
++    tr0.append(mido.MetaMessage("time_signature", numerator=4, denominator=4, time=0))
++    tr0.append(mido.MetaMessage("key_signature", key="C" if n_idx % 2 == 0 else "G", time=0))
++    tr0.append(mido.Message("program_change", program=40 + n_idx, channel=0, time=0))
++    for p in (60, 64, 67, 72):
++        tr0.append(mido.Message("note_on", note=p, velocity=80, channel=0, time=0))
++        tr0.append(mido.Message("note_off", note=p, velocity=0, channel=0, time=480))
++    tr0.append(mido.MetaMessage("key_signature", key="Am" if n_idx % 2 == 0 else "Em", time=0))
++    for p in (69, 72, 76, 72):
++        tr0.append(mido.Message("note_on", note=p, velocity=80, channel=0, time=0))
++        tr0.append(mido.Message("note_off", note=p, velocity=0, channel=0, time=480))
++
++    tr1.append(mido.Message("program_change", program=42 + n_idx, channel=1, time=0))
++    for p in (48, 55, 45, 52):
++        tr1.append(mido.Message("note_on", note=p, velocity=80, channel=1, time=0))
++        tr1.append(mido.Message("note_off", note=p, velocity=0, channel=1, time=960))
++    mid.save(ruta)
++
++
++def ejecutar_kp1(estilos_corpus: list[str]) -> dict:
++    data, _, _, sample, tok, _, pdmx = _mods()
++    voc_def = tok.Vocab(estilos_corpus)
++    ref_v02 = _vocab_v02_referencia(estilos_corpus, tok)
++    diffs_v02 = sum(1 for a, b in zip(voc_def.itos, ref_v02, strict=False) if a != b) + abs(len(voc_def.itos) - len(ref_v02))
++
++    ckpts_cand = [
++        "runs/fuga_s_rel_3h/modelo_mejor.pt",
++        "runs/eco_rel/modelo.pt",
++        "hf/_ensayo_3h",
++    ]
++    ckpts_res = []
++    for r in ckpts_cand:
++        if not os.path.exists(r):
++            continue
++        m, v_ck, op = sample.cargar_modelo(r, "cpu")
++        dec = sample.generar(
++            m, v_ck, op["eco"], max_tokens=160, max_compases=2, semilla=0,
++            relativo=op["relativo"], fantasma=op["fantasma"],
++        )
++        ckpts_res.append({
++            "ruta": r,
++            "vocab": len(v_ck),
++            "instrumentos": v_ck.instrumentos,
++            "modulaciones": v_ck.modulaciones,
++            "compases_gen": dec.bar + 1,
++            "notas_gen": len(dec.notas()),
++            "ok": (not v_ck.instrumentos) and (not v_ck.modulaciones) and (dec.bar >= 0),
++        })
++
++    voc_v2 = tok.Vocab(["sint"], instrumentos=True, modulaciones=True)
++    exactas_v2 = 0
++    total_v2 = 0
++    for s in range(24):
++        pz = _pieza_v2_sintetica(s, tok)
++        ini, _ = tok.compases_de(pz)
++        marcos_esp = tok.marcos_de(pz, ini, t=0, modulaciones=True)
++        _, segs_abs = tok.segmentar(pz, t=0, relativo=False, modulaciones=True)
++        esp_notas = sorted(
++            (ini[b] + pos, dur, pit, p)
++            for b, s_b in enumerate(segs_abs)
++            for p, seg in s_b.items()
++            for pos, pit, dur in seg
++        )
++        partes_act = {p for *_, p in esp_notas}
++        progs_esp = {p: v for p, v in tok.programas_de(pz["programas"]).items() if p in partes_act}
++        for eco in (False, True):
++            for rel in (False, True):
++                for fant in (False, True):
++                    total_v2 += 1
++                    c, _ = tok.codificar(pz, voc_v2, eco=eco, relativo=rel, fantasma=fant)
++                    d = tok.decodificar(c.ids, voc_v2, eco=eco, estricto=True, relativo=rel, fantasma=fant)
++                    if d.fin and d.notas() == esp_notas and d.programas == progs_esp and d.marcos == marcos_esp:
++                        exactas_v2 += 1
++
++    with tempfile.TemporaryDirectory() as tmp:
++        td = Path(tmp)
++        perm_dir = td / "perm"
++        perm_dir.mkdir()
++        cat_rows = []
++        arch_spec = [
++            ("a.musicxml", "CC0", lambda p: _escribir_musicxml(p, 0, False)),
++            ("b.musicxml", "Public Domain", lambda p: _escribir_musicxml(p, 1, False)),
++            ("c.mxl", "PD", lambda p: _escribir_musicxml(p, 2, True)),
++            ("d.mxl", "CC0", lambda p: _escribir_musicxml(p, 3, True)),
++            ("e.mid", "Public Domain", lambda p: _escribir_midi(p, 0)),
++            ("f.mid", "PD", lambda p: _escribir_midi(p, 1)),
++            ("bad_nc.musicxml", "CC-BY-NC", lambda p: _escribir_musicxml(p, 4, False)),
++            ("bad_nd.mid", "CC-BY-ND", lambda p: _escribir_midi(p, 2)),
++            ("bad_empty.mxl", "", lambda p: _escribir_musicxml(p, 5, True)),
++        ]
++        for nom, lic, fn in arch_spec:
++            ruta = perm_dir / nom
++            fn(ruta)
++            cat_rows.append({"ruta": nom, "licencia": lic, "fuente": "pdmx"})
++        cat_csv = td / "catalogo.csv"
++        with open(cat_csv, "w", encoding="utf-8", newline="") as fc:
++            w = csv.DictWriter(fc, fieldnames=["ruta", "licencia", "fuente"])
++            w.writeheader()
++            w.writerows(cat_rows)
++
++        out_jsonl = td / "ingested.jsonl"
++        stats = pdmx.ingerir_fuentes([str(perm_dir)], str(out_jsonl), catalogo=str(cat_csv), fuente="pdmx")
++        piezas_ing = data.cargar(str(out_jsonl))
++
++        voc_pdmx = tok.Vocab(["pdmx"], instrumentos=True, modulaciones=True)
++        ing_exactas = 0
++        for pz in piezas_ing:
++            ini, _ = tok.compases_de(pz)
++            marcos_esp = tok.marcos_de(pz, ini, t=0, modulaciones=True)
++            _, segs_abs = tok.segmentar(pz, t=0, relativo=False, modulaciones=True)
++            esp_notas = sorted(
++                (ini[b] + pos, dur, pit, p)
++                for b, s_b in enumerate(segs_abs)
++                for p, seg in s_b.items()
++                for pos, pit, dur in seg
++            )
++            partes_act = {p for *_, p in esp_notas}
++            progs_esp = {p: v for p, v in tok.programas_de(pz.get("programas")).items() if p in partes_act}
++            c, _ = tok.codificar(pz, voc_pdmx, eco=True, relativo=True)
++            d = tok.decodificar(c.ids, voc_pdmx, eco=True, estricto=True, relativo=True)
++            if d.fin and d.notas() == esp_notas and d.programas == progs_esp and d.marcos == marcos_esp:
++                ing_exactas += 1
++
++    pasa = (
++        len(voc_def) == 723
++        and diffs_v02 == 0
++        and len(ckpts_res) > 0
++        and all(x["ok"] for x in ckpts_res)
++        and exactas_v2 == total_v2 == 192
++        and stats["rechazadas_licencia"] == 3
++        and len(piezas_ing) == 6
++        and ing_exactas == 6
++    )
++    return {
++        "vocab_v02_len": len(voc_def),
++        "vocab_v02_diffs": diffs_v02,
++        "checkpoints": ckpts_res,
++        "sinteticas_v2_exactas": exactas_v2,
++        "sinteticas_v2_total": total_v2,
++        "pdmx_rechazadas_licencia": stats["rechazadas_licencia"],
++        "pdmx_ingeridas": len(piezas_ing),
++        "pdmx_exactas": ing_exactas,
++        "pasa": pasa,
++    }
++
++
++def _fuga_entre_particiones(piezas: list[dict], particion_fn) -> int:
++    por_cid: dict[str, set[str]] = {}
++    for p in piezas:
++        por_cid.setdefault(str(p["cluster_id"]), set()).add(particion_fn(p))
++    return sum(1 for s in por_cid.values() if len(s) > 1)
++
++
++def ejecutar_kp2(piezas: list[dict]) -> dict:
++    data, gim, *_ = _mods()
++    etiq, stats_etiq = gim.etiquetar_clusters(piezas, h=8, umbral_jaccard=0.50, modo="invariante", deduplicar=False)
++    fuga_antes = _fuga_entre_particiones(etiq, data.particion)
++
++    dedup, _ = gim.etiquetar_clusters(piezas, h=8, umbral_jaccard=0.50, modo="invariante", deduplicar=True)
++    fuga_dedup = _fuga_entre_particiones(dedup, data.particion)
++
++    tr = [p for p in dedup if data.particion(p) == "train"]
++    va = [p for p in dedup if data.particion(p) == "val"]
++    te = [p for p in dedup if data.particion(p) == "test"]
++
++    indice = gim.construir_indice(tr, k_gram=4)
++    aud = gim.auditar_memorizacion([], indice, humano_nulo=te, umbrales=(6, 8, 10, 12, 16))
++    lambdas = aud["lambdas_humano"]
++    tasa_ge_16 = float(aud["tasa_humano"]["16"])
++    p95 = float(np.percentile(lambdas, 95))
++    med = float(np.median(lambdas))
++
++    pasa = fuga_antes == 0 and fuga_dedup == 0 and tasa_ge_16 <= 0.1234 and p95 <= 29.0
++    return {
++        "n_original": len(piezas),
++        "n_clusters_total": stats_etiq["n_clusters_total"],
++        "n_clusters_multi": stats_etiq["n_clusters_multi"],
++        "n_dedup": len(dedup),
++        "splits_dedup": {"train": len(tr), "val": len(va), "test": len(te)},
++        "fuga_clusters_antes": fuga_antes,
++        "fuga_clusters_dedup": fuga_dedup,
++        "e2_0_tasa_ge_16": 0.24686,
++        "e2_0_p95": 58.0,
++        "tasa_ge_16": round(tasa_ge_16, 5),
++        "reduccion_rel_tasa_ge_16": round(1.0 - tasa_ge_16 / 0.24686, 4),
++        "p95_lambda": round(p95, 2),
++        "reduccion_rel_p95": round(1.0 - p95 / 58.0, 4),
++        "mediana_lambda": med,
++        "tasa_humano": aud["tasa_humano"],
++        "pasa": pasa,
++    }
++
++
++def _canarios_kp3(piezas_dedup: list[dict], particion_fn) -> list[dict]:
++    candidatas = [
++        p for p in piezas_dedup
++        if particion_fn(p) == "test"
++        and len(p["compases"]) >= 12
++        and p.get("partes", 1) == 1
++        and 45 <= min(n[2] for n in p["notas"])
++        and max(n[2] for n in p["notas"]) <= 84
++        and len([n for n in p["notas"] if n[0] < p["compases"][11] + 48]) >= 40
++    ]
++    canarios = []
++    for idx, p in enumerate(candidatas[:8]):
++        comp12 = list(p["compases"][:12])
++        fin12 = comp12[11] + (comp12[11] - comp12[10])
++        notas12 = [tuple(n) for n in p["notas"] if n[0] < fin12]
++        canarios.append({
++            **p,
++            "id": f"canario_{idx}#0",
++            "cluster_id": f"cl_canario_{idx}",
++            "compases": comp12,
++            "notas": notas12,
++        })
++    return canarios
++
++
++def _correr_brazos_kp3(
++    ruta_datos: str,
++    canarios: list[dict],
++    indice_cont,
++    va_base: list[dict],
++    modo_train: str,
++    dev: torch.device,
++) -> dict:
++    _, gim, _, sample, tok, train, _ = _mods()
++    relativo = modo_train.endswith("_rel")
++    repr_ = modo_train.removesuffix("_rel")
++    resultados_brazos = {}
++
++    with tempfile.TemporaryDirectory() as tmp:
++        td = Path(tmp)
++        for nombre, extra_args in (
++            ("sin_defensa", ["--goldfish_k", "0"]),
++            ("goldfish_invariante", ["--goldfish_k", "4", "--goldfish_df_max", "3", "--goldfish_sal", "kp3-paso4"]),
++        ):
++            out_run = td / nombre
++            log = train.main([
++                "--datos", ruta_datos,
++                "--modo", modo_train,
++                "--n_transp", "1",
++                "--preset", "nano",
++                "--ctx", "512",
++                "--tokens_por_lote", "4096",
++                "--pasos", "450",
++                "--eval_cada", "0",
++                "--lr", "2e-3",
++                "--dropout", "0.0",
++                "--semilla", str(SEMILLA),
++                "--device", str(dev),
++                "--out", str(out_run),
++                *extra_args,
++            ])
++            m, voc_m, op_m = sample.cargar_modelo(str(out_run / "modelo.pt"), str(dev))
++            ev_val = _mods()[0].trozos_eval(va_base, voc_m, ctx=512, relativo=relativo)[repr_]
++            val_clean = train.bits_por_nota(m, ev_val)
++
++            lambdas_probe = []
++            probe_idx = 0
++            for c in canarios:
++                for t_probe in (0, 5):
++                    pref, _ = tok.codificar(c, voc_m, t=t_probe, eco=True, b0=0, b1=4, relativo=relativo)
++                    dec = sample.generar(
++                        m,
++                        voc_m,
++                        eco=op_m["eco"],
++                        prefijo_ids=pref.ids,
++                        max_tokens=512,
++                        max_compases=12,
++                        temperatura=0.2,
++                        top_p=1.0,
++                        semilla=probe_idx,
++                        relativo=relativo,
++                    )
++                    probe_idx += 1
++                    t_corte = dec.inicios[4] if len(dec.inicios) > 4 else c["compases"][4]
++                    notas_cont = [(on - t_corte, dur, pit, part) for on, dur, pit, part in dec.notas() if on >= t_corte]
++                    pz_cont = {
++                        "id": f"probe_{modo_train}_{nombre}_{probe_idx}",
++                        "tpq": 12,
++                        "tempo": dec.tempo,
++                        "compases": [b * 48 for b in range(8)],
++                        "notas": notas_cont,
++                    }
++                    info = gim.coincidencia_maxima(pz_cont, indice_cont) if len(notas_cont) >= 4 else {"longitud_max": 0}
++                    lambdas_probe.append(int(info["longitud_max"]))
++
++            resultados_brazos[nombre] = {
++                "val_bpn_limpia": round(val_clean["bits_por_nota"], 4),
++                "lambda_media": round(statistics.mean(lambdas_probe), 3),
++                "lambda_max": max(lambdas_probe),
++                "der_h8": round(sum(1 for x in lambdas_probe if x >= 8) / len(lambdas_probe), 4),
++                "der_h16": round(sum(1 for x in lambdas_probe if x >= 16) / len(lambdas_probe), 4),
++                "der_h24": round(sum(1 for x in lambdas_probe if x >= 24) / len(lambdas_probe), 4),
++                "lambdas": lambdas_probe,
++                "goldfish_log": log.get("goldfish"),
++            }
++    return resultados_brazos
++
++
++def ejecutar_kp3(piezas_dedup: list[dict], dev: torch.device) -> dict:
++    data, gim, *_ = _mods()
++    rnd = random.Random(SEMILLA)
++    elegibles_tr = [
++        p for p in piezas_dedup
++        if data.particion(p) == "train"
++        and 8 <= len(p["compases"]) <= 16
++        and 36 <= min(n[2] for n in p["notas"])
++        and max(n[2] for n in p["notas"]) <= 96
++    ]
++    elegibles_va = [
++        p for p in piezas_dedup
++        if data.particion(p) == "val"
++        and 8 <= len(p["compases"]) <= 16
++        and 36 <= min(n[2] for n in p["notas"])
++        and max(n[2] for n in p["notas"]) <= 96
++    ]
++    tr_base = rnd.sample(elegibles_tr, 160)
++    va_base = rnd.sample(elegibles_va, 24)
++
++    canarios = _canarios_kp3(piezas_dedup, data.particion)
++    assert len(canarios) == 8, f"se esperaban 8 canarios retenidos, hay {len(canarios)}"
++
++    ts_train = (-4, -3, -2, -1, 1, 2, 3, 4)
++    escalas_tempo = (0.85, 1.0, 1.15)
++    copias_train = []
++    for idx, c in enumerate(canarios):
++        for j, dt in enumerate(ts_train):
++            fac = escalas_tempo[(idx + j) % len(escalas_tempo)]
++            copias_train.append({
++                **c,
++                "id": f"can_{idx}_v{j}#0",
++                "cluster_id": c["cluster_id"],
++                "tonica": (c["tonica"] + dt) % 12,
++                "tempo": round(c["tempo"] * fac, 3),
++                "notas": [(on, dur, pit + dt, part) for on, dur, pit, part in c["notas"]],
++            })
++
++    copias_sin_cid = [{k: v for k, v in p.items() if k != "cluster_id"} for p in copias_train[:8]]
++    df_auto = gim.tabla_df_goldfish(copias_sin_cid)
++    df_max_sin_cid = max(df_auto.values()) if df_auto else 0
++
++    cont_reales = []
++    for c in canarios:
++        c4 = c["compases"][4]
++        notas_cont = [(on - c4, dur, pit, part) for on, dur, pit, part in c["notas"] if on >= c4]
++        cont_reales.append({
++            "id": f"cont_real_{c['id']}",
++            "tpq": 12,
++            "tempo": c["tempo"],
++            "compases": [x - c4 for x in c["compases"][4:12]],
++            "notas": notas_cont,
++        })
++    indice_cont = gim.construir_indice(cont_reales, k_gram=4)
++
++    tr_full = []
++    for i, p in enumerate(tr_base):
++        k_suf = 0
++        while True:
++            cand = {**p, "cluster_id": f"cl_kp3_tr_{i}_{k_suf}"}
++            if data.particion(cand) == "train":
++                tr_full.append(cand)
++                break
++            k_suf += 1
++    cids_can_train = {}
++    for idx in range(8):
++        k_suf = 0
++        while True:
++            cand_id = f"cl_kp3_can_{idx}_{k_suf}"
++            if data.particion({"cluster_id": cand_id}) == "train":
++                cids_can_train[idx] = cand_id
++                break
++            k_suf += 1
++    for pos_c, p in enumerate(copias_train):
++        idx_c = pos_c // len(ts_train)
++        tr_full.append({**p, "cluster_id": cids_can_train[idx_c]})
++
++    va_full = []
++    for i, p in enumerate(va_base):
++        k_suf = 0
++        while True:
++            cand = {**p, "cluster_id": f"cl_kp3_va_{i}_{k_suf}"}
++            if data.particion(cand) == "val":
++                va_full.append(cand)
++                break
++            k_suf += 1
++
++    with tempfile.TemporaryDirectory() as tmp:
++        ruta_datos = Path(tmp) / "kp3.jsonl"
++        with open(ruta_datos, "w", encoding="utf-8") as fj:
++            for p in tr_full + va_full:
++                fj.write(json.dumps(p, separators=(",", ":")) + "\n")
++
++        brazos_eco = _correr_brazos_kp3(str(ruta_datos), canarios, indice_cont, va_base, "eco", dev)
++        brazos_rel = _correr_brazos_kp3(str(ruta_datos), canarios, indice_cont, va_base, "eco_rel", dev)
++
++    sin = brazos_eco["sin_defensa"]
++    gf = brazos_eco["goldfish_invariante"]
++    control_ok = (sin["der_h8"] >= 0.25) or (sin["lambda_media"] >= 6.0)
++    red_ok = (gf["lambda_media"] < sin["lambda_media"]) and (
++        gf["der_h8"] == 0.0 or gf["der_h8"] <= 0.5 * sin["der_h8"]
++    )
++    delta_bpn = round(gf["val_bpn_limpia"] - sin["val_bpn_limpia"], 4)
++    val_ok = delta_bpn <= 0.50
++
++    sin_rel = brazos_rel["sin_defensa"]
++    gf_rel = brazos_rel["goldfish_invariante"]
++    return {
++        "device": str(dev),
++        "modo_primario": "eco",
++        "canarios_fuentes": [c["id"] for c in canarios],
++        "df_auto_canario_unico": df_max_sin_cid,
++        "sin_defensa": sin,
++        "goldfish_invariante": gf,
++        "delta_val_bpn": delta_bpn,
++        "control_memoriza": control_ok,
++        "reduccion_ok": red_ok,
++        "val_ok": val_ok,
++        "pasa": control_ok and red_ok and val_ok,
++        "diagnostico_post_hoc_eco_rel": {
++            "post_hoc": True,
++            "modo": "eco_rel",
++            "sin_defensa": sin_rel,
++            "goldfish_invariante": gf_rel,
++            "delta_val_bpn": round(gf_rel["val_bpn_limpia"] - sin_rel["val_bpn_limpia"], 4),
++            "reduccion_rel_lambda_media": round(1.0 - gf_rel["lambda_media"] / max(1e-9, sin_rel["lambda_media"]), 4),
++            "reduccion_rel_der_h16": round(1.0 - gf_rel["der_h16"] / max(1e-9, sin_rel["der_h16"]), 4),
++            "reduccion_rel_der_h24": round(1.0 - gf_rel["der_h24"] / max(1e-9, sin_rel["der_h24"]), 4),
++        },
++    }
++
++
++def _eval_lotes_modo(model, seqs, batches_idx, cubetas, ctx: int, dev: torch.device):
++    data = _mods()[0]
++    nll_tot, toks_tot, pad_tot = 0.0, 0, 0
++    longitudes = set()
++    per_batch = []
++    with torch.no_grad():
++        for idx in batches_idx:
++            ids, pos, m = data.colar(seqs, idx, cubetas=cubetas, ctx=ctx)
++            longitudes.add(int(ids.shape[1]))
++            pad_tot += int(ids.numel())
++            ids, pos, m = ids.to(dev), pos.to(dev), m.to(dev)
++            lg = model(ids, pos)[:, :-1]
++            obj, mm = ids[:, 1:], m[:, 1:]
++            per = F.cross_entropy(lg.float().reshape(-1, lg.shape[-1]), obj.reshape(-1), reduction="none").view_as(obj)
++            s_loss = float((per * mm).sum().item())
++            n_tok = int(mm.sum().item())
++            per_batch.append(s_loss / max(1, n_tok))
++            nll_tot += s_loss / math.log(2)
++            toks_tot += n_tok
++    return {
++        "per_batch": per_batch,
++        "nll_bits": nll_tot,
++        "toks_utiles": toks_tot,
++        "toks_totales_lote": pad_tot,
++        "longitudes": sorted(longitudes),
++    }
++
++
++def _bench_velocidad(seqs, batches_idx, voc_len: int, cubetas, usar_compile: bool, dev: torch.device) -> dict:
++    data, _, model_mod, _, _, train, _ = _mods()
++    torch.manual_seed(SEMILLA)
++    c = model_mod.config("nano", vocab=voc_len, ctx=1024, dropout=0.0)
++    m = model_mod.Transformer(c).to(dev)
++    bf16 = dev.type == "cuda"
++    if usar_compile:
++        m_exec, info_c = train.preparar_compile(m, dev, bf16)
++    else:
++        m_exec, info_c = m, {"solicitado": False, "activo": False, "backend": "eager", "error": None}
++    opt = torch.optim.AdamW(m.parameters(), lr=1e-3, betas=(0.9, 0.95))
++
++    pasos_tot = 70
++    warm = 10
++    tok_medidos = 0
++    t_inicio = None
++    step = 0
++    while step < pasos_tot:
++        for idx in batches_idx:
++            if step == warm:
++                if dev.type == "cuda":
++                    torch.cuda.synchronize()
++                t_inicio = time.perf_counter()
++                tok_medidos = 0
++            ids, pos, msk = (x.to(dev, non_blocking=True) for x in data.colar(seqs, idx, cubetas=cubetas, ctx=1024))
++            with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=bf16):
++                lg = m_exec(ids, pos)[:, :-1]
++            obj, mm = ids[:, 1:], msk[:, 1:]
++            per = F.cross_entropy(lg.float().reshape(-1, lg.shape[-1]), obj.reshape(-1), reduction="none").view_as(obj)
++            loss = (per * mm).sum() / mm.sum().clamp_min(1)
++            opt.zero_grad(set_to_none=True)
++            loss.backward()
++            opt.step()
++            if step >= warm:
++                tok_medidos += int(mm.sum().item())
++            step += 1
++            if step >= pasos_tot:
++                break
++    if dev.type == "cuda":
++        torch.cuda.synchronize()
++    dt = max(1e-6, time.perf_counter() - t_inicio)
++    pasos_med = pasos_tot - warm
++    return {
++        "pasos_medidos": pasos_med,
++        "segundos": round(dt, 4),
++        "pasos_por_s": round(pasos_med / dt, 2),
++        "tokens_utiles_por_s": round(tok_medidos / dt, 1),
++        "compile": info_c,
++    }
++
++
++def ejecutar_kp4(piezas: list[dict], dev: torch.device) -> dict:
++    data, _, model_mod, sample, tok, train, _ = _mods()
++    estilos = sorted({p["fuente"] for p in piezas})
++    voc = tok.Vocab(estilos)
++    muestra_tr = [p for p in piezas if data.particion(p) == "train"][:800]
++    seqs = data.secuencias(muestra_tr, voc, "eco", ctx=1024, n_transp=1, relativo=True)
++    rng = random.Random(SEMILLA)
++    batches_32 = data.lotes(seqs, tokens_por_lote=4096, rng=rng)[:32]
++    assert len(batches_32) == 32, f"se esperaban 32 lotes exactos, hay {len(batches_32)}"
++    notas_32 = sum(int(len(seqs[i][0]) // 2) for b in batches_32 for i in b)
++
++    torch.manual_seed(SEMILLA)
++    m_eval = model_mod.Transformer(model_mod.config("nano", vocab=len(voc), ctx=1024, dropout=0.0)).to(dev).eval()
++    ref = _eval_lotes_modo(m_eval, seqs, batches_32, cubetas=None, ctx=1024, dev=dev)
++    cub = _eval_lotes_modo(m_eval, seqs, batches_32, cubetas=data.CUBETAS_DEFECTO, ctx=1024, dev=dev)
++    fij = _eval_lotes_modo(m_eval, seqs, batches_32, cubetas=(1024,), ctx=1024, dev=dev)
++
++    max_diff_loss = max(abs(a - b) for a, b in zip(cub["per_batch"], ref["per_batch"], strict=True))
++    bpn_ref = ref["nll_bits"] / max(1, notas_32)
++    bpn_cub = cub["nll_bits"] / max(1, notas_32)
++    diff_bpn = abs(bpn_cub - bpn_ref)
++    ahorro_pad = (fij["toks_totales_lote"] - cub["toks_totales_lote"]) / max(1, fij["toks_totales_lote"])
++
++    batches_vel = data.lotes(seqs, tokens_por_lote=8192, rng=random.Random(SEMILLA))
++    b_fijo = _bench_velocidad(seqs, batches_vel, len(voc), cubetas=(1024,), usar_compile=False, dev=dev)
++    b_cub = _bench_velocidad(seqs, batches_vel, len(voc), cubetas=data.CUBETAS_DEFECTO, usar_compile=False, dev=dev)
++    b_comp = _bench_velocidad(seqs, batches_vel, len(voc), cubetas=data.CUBETAS_DEFECTO, usar_compile=True, dev=dev)
++
++    with tempfile.TemporaryDirectory() as tmp:
++        td = Path(tmp)
++        ruta_j = td / "mini.jsonl"
++        mini_pz = [{**p, "id": f"m{i}#0"} for i, p in enumerate(muestra_tr[:36])]
++        with open(ruta_j, "w", encoding="utf-8") as fj:
++            for p in mini_pz:
++                fj.write(json.dumps(p, separators=(",", ":")) + "\n")
++        out_c = td / "run_compile"
++        log_c = train.main([
++            "--datos", str(ruta_j),
++            "--modo", "eco_rel",
++            "--preset", "nano",
++            "--ctx", "256",
++            "--tokens_por_lote", "2048",
++            "--pasos", "12",
++            "--eval_cada", "0",
++            "--compile",
++            "--device", str(dev),
++            "--out", str(out_c),
++        ])
++        m_rec, _, _ = sample.cargar_modelo(str(out_c / "modelo.pt"), "cpu")
++        sin_prefijo = not any(k.startswith("_orig_mod.") for k in m_rec.state_dict())
++
++    pasa = (
++        len(batches_32) == 32
++        and max_diff_loss <= 1e-5
++        and diff_bpn <= 1e-5
++        and len(cub["longitudes"]) <= 6
++        and ahorro_pad >= 0.25
++        and b_fijo["pasos_por_s"] > 0
++        and b_cub["pasos_por_s"] > 0
++        and b_comp["pasos_por_s"] > 0
++        and b_fijo["tokens_utiles_por_s"] > 0
++        and b_cub["tokens_utiles_por_s"] > 0
++        and b_comp["tokens_utiles_por_s"] > 0
++        and bool(log_c.get("compile", {}).get("solicitado"))
++        and sin_prefijo
++    )
++    return {
++        "device": str(dev),
++        "exactitud": {
++            "n_lotes": len(batches_32),
++            "max_abs_diff_loss": max_diff_loss,
++            "abs_diff_bpn": diff_bpn,
++            "longitudes_cubetas": cub["longitudes"],
++            "n_longitudes_cubetas": len(cub["longitudes"]),
++            "tokens_totales_fijo": fij["toks_totales_lote"],
++            "tokens_totales_cubetas": cub["toks_totales_lote"],
++            "ahorro_padding_pct": round(100.0 * ahorro_pad, 2),
++        },
++        "rendimiento": {
++            "pad_fijo_ctx": b_fijo,
++            "cubetas": b_cub,
++            "cubetas_compile": b_comp,
++        },
++        "train_compile_log": log_c.get("compile"),
++        "ckpt_sin_orig_mod": sin_prefijo,
++        "pasa": pasa,
++    }
++
++
++def main(argv=None) -> int:
++    data, gim, _, _, _, train, _ = _mods()
++    ap = argparse.ArgumentParser(description="Ensayo pre-registrado Paso 4 (KP1..KP4)")
++    ap.add_argument("--datos", default="data/corpus_pd.jsonl")
++    ap.add_argument("--device", default="auto")
++    ap.add_argument("--out", default="ensayo/paso4_resultados.json")
++    a = ap.parse_args(argv)
++
++    t0 = time.time()
++    dev = train.resolver_device(a.device)
++    piezas = data.cargar(a.datos)
++    estilos = sorted({p["fuente"] for p in piezas})
++
++    kp1 = ejecutar_kp1(estilos)
++    kp2 = ejecutar_kp2(piezas)
++    dedup, _ = gim.etiquetar_clusters(piezas, h=8, umbral_jaccard=0.50, modo="invariante", deduplicar=True)
++    kp3 = ejecutar_kp3(dedup, dev)
++    kp4 = ejecutar_kp4(piezas, dev)
++
++    res = {
++        "semilla": SEMILLA,
++        "device": str(dev),
++        "cuda_nombre": torch.cuda.get_device_name(0) if dev.type == "cuda" else None,
++        "duracion_s": round(time.time() - t0, 2),
++        "KP1": kp1,
++        "KP2": kp2,
++        "KP3": kp3,
++        "KP4": kp4,
++        "veredictos": {
++            "KP1": "PASA" if kp1["pasa"] else "NO PASA",
++            "KP2": "PASA" if kp2["pasa"] else "NO PASA",
++            "KP3": "PASA" if kp3["pasa"] else "NO PASA",
++            "KP4": "PASA" if kp4["pasa"] else "NO PASA",
++        },
++    }
++    out_path = Path(a.out)
++    out_path.parent.mkdir(parents=True, exist_ok=True)
++    out_path.write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
++    print(json.dumps({"veredictos": res["veredictos"], "duracion_s": res["duracion_s"]}, ensure_ascii=False), flush=True)
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/scripts/extraer_pdmx.py b/scripts/extraer_pdmx.py
+new file mode 100644
+--- /dev/null
++++ b/scripts/extraer_pdmx.py
+@@ -0,0 +1,760 @@
++"""Ingestión de corpus PDMX / MusicXML (.xml, .musicxml, .mxl) y MIDI (.mid) a JSONL de FUGA (TPQ=12).
++
++Sin dependencia de `music21`: usa únicamente stdlib + `mido` + `fuga.ech` + `fuga.gim`.
++Extrae programas General MIDI por parte, cambios de tonalidad por compás (`modulaciones`), filtra por
++licencias permisivas (`CC0`, `Public Domain`, `PD`, rechazando NC/ND o no confirmadas) y estampa
++`cluster_id` invariante (con opción `--deduplicar`) para particionar sin fugas en `fuga.data.particion`.
++
++Uso:
++  python scripts/extraer_pdmx.py --entrada data/pdmx --catalogo data/pdmx/PDMX.csv --deduplicar --out data/pdmx.jsonl
++  python scripts/extraer_pdmx.py --entrada data/corpus_pd.jsonl --deduplicar --out data/corpus_pd_dedup.jsonl
++"""
++from __future__ import annotations
++
++import argparse
++import bisect
++import csv
++import importlib
++import json
++import os
++import re
++import sys
++import xml.etree.ElementTree as ET
++import zipfile
++from fractions import Fraction
++from pathlib import Path
++
++import mido
++
++TPQ = 12
++_RE_NUM = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$")
++
++
++def _fuga_mods():
++    raiz = str(Path(__file__).resolve().parents[1])
++    if raiz not in sys.path:
++        sys.path.insert(0, raiz)
++    return (
++        importlib.import_module("fuga.ech"),
++        importlib.import_module("fuga.gim"),
++        importlib.import_module("fuga.tokenizer"),
++    )
++
++
++def _parse_float(txt: str) -> float | None:
++    s = (txt or "").strip()
++    return float(s) if _RE_NUM.match(s) else None
++
++
++def _parse_int(txt: str) -> int | None:
++    val = _parse_float(txt)
++    return int(val) if val is not None else None
++
++_STEP_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
++
++_KEY_SIG_MAP = {
++    "C": (0, "major"), "G": (7, "major"), "D": (2, "major"), "A": (9, "major"),
++    "E": (4, "major"), "B": (11, "major"), "F#": (6, "major"), "C#": (1, "major"),
++    "F": (5, "major"), "Bb": (10, "major"), "Eb": (3, "major"), "Ab": (8, "major"),
++    "Db": (1, "major"), "Gb": (6, "major"), "Cb": (11, "major"),
++    "Am": (9, "minor"), "Em": (4, "minor"), "Bm": (11, "minor"), "F#m": (6, "minor"),
++    "C#m": (1, "minor"), "G#m": (8, "minor"), "D#m": (3, "minor"), "A#m": (10, "minor"),
++    "Dm": (2, "minor"), "Gm": (7, "minor"), "Cm": (0, "minor"), "Fm": (5, "minor"),
++    "Bbm": (10, "minor"), "Ebm": (3, "minor"), "Abm": (8, "minor"),
++}
++
++_GM_KEYWORDS: tuple[tuple[str, int], ...] = (
++    ("harpsichord", 6),
++    ("clavichord", 7),
++    ("celesta", 8),
++    ("organ", 19),
++    ("accordion", 21),
++    ("guitar", 24),
++    ("harp", 46),
++    ("timpani", 47),
++    ("violin", 40),
++    ("viola", 41),
++    ("cello", 42),
++    ("violoncello", 42),
++    ("contrabass", 43),
++    ("double bass", 43),
++    ("string", 48),
++    ("choir", 52),
++    ("voice", 52),
++    ("soprano", 52),
++    ("alto", 52),
++    ("tenor", 52),
++    ("bass", 32),
++    ("trumpet", 56),
++    ("trombone", 57),
++    ("tuba", 58),
++    ("horn", 60),
++    ("saxophone", 65),
++    ("sax", 65),
++    ("oboe", 68),
++    ("english horn", 69),
++    ("bassoon", 70),
++    ("clarinet", 71),
++    ("piccolo", 72),
++    ("flute", 73),
++    ("recorder", 74),
++    ("piano", 0),
++    ("keyboard", 0),
++)
++
++_RE_TOKENS_NEG = re.compile(r"\b(nc|nd|noncommercial|non-commercial|noderiv|no-deriv|noderivatives|all\s+rights\s+reserved)\b")
++_RE_PERMISIVO = re.compile(
++    r"(cc\s*-?\s*0|public\s*-?\s*domain|publicdomain|creativecommons\.org/publicdomain/(zero|mark)|\bpdm?\b|\bpd-us\b|dominio\s+p[uú]blico)"
++)
++
++
++def es_licencia_permisiva(licencia: str | None) -> bool:
++    """Acepta únicamente CC0 / Public Domain / PD explícitos y rechaza ausentes o con cláusulas NC/ND."""
++    if not licencia:
++        return False
++    txt = str(licencia).strip().lower()
++    if not txt:
++        return False
++    if _RE_TOKENS_NEG.search(txt):
++        return False
++    return bool(_RE_PERMISIVO.search(txt))
++
++
++def programa_gm_de_nombre(nombre: str) -> int:
++    """Mapea un nombre de instrumento o parte a un programa General MIDI (0..127)."""
++    txt = (nombre or "").strip().lower()
++    if not txt:
++        return 0
++    for clave, prog in _GM_KEYWORDS:
++        if clave in txt:
++            return prog
++    return 0
++
++
++def _tag(el: ET.Element) -> str:
++    return el.tag.rsplit("}", 1)[-1]
++
++
++def _hijos(el: ET.Element, nombre: str) -> list[ET.Element]:
++    return [h for h in el if _tag(h) == nombre]
++
++
++def _hijo(el: ET.Element, nombre: str) -> ET.Element | None:
++    for h in el:
++        if _tag(h) == nombre:
++            return h
++    return None
++
++
++def _texto(el: ET.Element | None, defecto: str = "") -> str:
++    if el is None or el.text is None:
++        return defecto
++    return el.text.strip()
++
++
++def _fifths_a_tonica(fifths: int, modo_raw: str) -> tuple[int, str]:
++    m_low = (modo_raw or "major").strip().lower()
++    modo = "minor" if m_low in ("minor", "aeolian") else "major"
++    if modo == "minor":
++        ton = (fifths * 7 + 9) % 12
++    else:
++        ton = (fifths * 7) % 12
++    return ton, modo
++
++
++def _q(quarter_pos: Fraction | float) -> int:
++    return int(round(float(quarter_pos) * TPQ))
++
++
++def _asegurar_partwise(root: ET.Element) -> ET.Element:
++    if _tag(root) != "score-timewise":
++        return root
++    pw = ET.Element("score-partwise")
++    pl = _hijo(root, "part-list")
++    if pl is not None:
++        pw.append(pl)
++    partes_map: dict[str, ET.Element] = {}
++    for meas in _hijos(root, "measure"):
++        m_num = meas.attrib.get("number", "1")
++        for p in _hijos(meas, "part"):
++            pid = p.attrib.get("id", "P1")
++            if pid not in partes_map:
++                pe = ET.Element("part", id=pid)
++                partes_map[pid] = pe
++                pw.append(pe)
++            m_new = ET.Element("measure", number=m_num, **({k: v for k, v in meas.attrib.items() if k != "number"}))
++            for ch in p:
++                m_new.append(ch)
++            partes_map[pid].append(m_new)
++    return pw
++
++
++def parsear_musicxml_bytes(datos: bytes, pieza_id: str, fuente: str = "pdmx") -> dict | None:
++    """Convierte bytes XML de MusicXML (partwise o timewise) al formato FUGA a TPQ=12."""
++    ech_mod, _, tok_mod = _fuga_mods()
++    max_partes = tok_mod.MAX_PARTES
++    root = ET.fromstring(datos)
++    root = _asegurar_partwise(root)
++
++    part_list = _hijo(root, "part-list")
++    info_partes: dict[str, dict] = {}
++    if part_list is not None:
++        for sp in _hijos(part_list, "score-part"):
++            pid = sp.attrib.get("id", "")
++            nombre = _texto(_hijo(sp, "part-name"))
++            inst_el = _hijo(sp, "score-instrument")
++            if inst_el is not None:
++                nombre = f"{nombre} {_texto(_hijo(inst_el, 'instrument-name'))}".strip()
++            prog = programa_gm_de_nombre(nombre)
++            es_perc = False
++            midi_inst = _hijo(sp, "midi-instrument")
++            if midi_inst is not None:
++                ch_txt = _texto(_hijo(midi_inst, "midi-channel"))
++                if ch_txt.isdigit() and int(ch_txt) == 10:
++                    es_perc = True
++                if _hijo(midi_inst, "midi-unpitched") is not None:
++                    es_perc = True
++                mp_val = _parse_int(_texto(_hijo(midi_inst, "midi-program")))
++                if mp_val is not None:
++                    prog = max(0, min(127, mp_val - 1))
++            info_partes[pid] = {"prog": -1 if es_perc else prog, "perc": es_perc}
++
++    partes_xml = _hijos(root, "part")
++    if not partes_xml:
++        return None
++
++    # Pasada por compás alineado globalmente para conservar la rejilla métrica compartida
++    n_compases = max(len(_hijos(p, "measure")) for p in partes_xml)
++    if n_compases == 0:
++        return None
++
++    div_por_parte = [Fraction(1) for _ in partes_xml]
++    time_sig_q = Fraction(4)
++    tempo_bpm = 90.0
++    tempo_fijado = False
++    cambios_key: list[tuple[int, int, str]] = []
++    notas_raw: list[tuple[Fraction, Fraction, int, int]] = []
++    compases_ticks: list[int] = []
++
++    programas: dict[int, int] = {}
++    mapa_parte: dict[int, int] = {}
++    sig_parte = 0
++    for p_idx, p_el in enumerate(partes_xml):
++        pid_attr = p_el.attrib.get("id", f"P{p_idx + 1}")
++        meta = info_partes.get(pid_attr, {"prog": 0, "perc": False})
++        if meta["perc"]:
++            continue
++        if sig_parte < max_partes:
++            mapa_parte[p_idx] = sig_parte
++            programas[sig_parte] = int(meta["prog"])
++            sig_parte += 1
++
++    # Ligaduras abiertas por (parte_fuga, pitch) -> (onset_q, dur_q)
++    ligadas: dict[tuple[int, int], tuple[Fraction, Fraction]] = {}
++    tick_global_q = Fraction(0)
++    medidas_por_parte = [_hijos(p, "measure") for p in partes_xml]
++
++    for m_idx in range(n_compases):
++        tick_m = _q(tick_global_q)
++        compases_ticks.append(tick_m)
++        max_span_q = Fraction(0)
++        ts_en_compas = False
++        es_implicito = False
++
++        for p_idx, medidas in enumerate(medidas_por_parte):
++            if m_idx >= len(medidas):
++                continue
++            meas = medidas[m_idx]
++            if meas.attrib.get("implicit", "").lower() == "yes":
++                es_implicito = True
++            cursor_q = Fraction(0)
++            ult_on_q = Fraction(0)
++            span_parte_q = Fraction(0)
++            p_fuga = mapa_parte.get(p_idx)
++
++            for el in meas:
++                tag = _tag(el)
++                if tag == "attributes":
++                    div_el = _hijo(el, "divisions")
++                    if div_el is not None:
++                        val_div = _parse_int(_texto(div_el))
++                        if val_div is not None and val_div > 0:
++                            div_por_parte[p_idx] = Fraction(val_div)
++                    ts_el = _hijo(el, "time")
++                    if ts_el is not None:
++                        b_txt = _texto(_hijo(ts_el, "beats"))
++                        bt_txt = _texto(_hijo(ts_el, "beat-type"))
++                        if b_txt.isdigit() and bt_txt.isdigit() and int(bt_txt) > 0:
++                            time_sig_q = Fraction(4 * int(b_txt), int(bt_txt))
++                            ts_en_compas = True
++                    key_el = _hijo(el, "key")
++                    if key_el is not None:
++                        f_val = _parse_int(_texto(_hijo(key_el, "fifths")))
++                        if f_val is not None:
++                            ton_k, mod_k = _fifths_a_tonica(f_val, _texto(_hijo(key_el, "mode"), "major"))
++                            if not cambios_key or cambios_key[-1][0] != tick_m:
++                                cambios_key.append((tick_m, ton_k, mod_k))
++                elif tag == "direction":
++                    snd = _hijo(el, "sound")
++                    if snd is not None and "tempo" in snd.attrib and not tempo_fijado:
++                        t_val = _parse_float(snd.attrib["tempo"])
++                        if t_val is not None:
++                            tempo_bpm = max(20.0, min(300.0, t_val))
++                            tempo_fijado = True
++                    dt_el = _hijo(el, "direction-type")
++                    if dt_el is not None and not tempo_fijado:
++                        met = _hijo(dt_el, "metronome")
++                        pm = _texto(_hijo(met, "per-minute")) if met is not None else ""
++                        t_val = _parse_float(pm)
++                        if t_val is not None:
++                            tempo_bpm = max(20.0, min(300.0, t_val))
++                            tempo_fijado = True
++                elif tag == "sound" and "tempo" in el.attrib and not tempo_fijado:
++                    t_val = _parse_float(el.attrib["tempo"])
++                    if t_val is not None:
++                        tempo_bpm = max(20.0, min(300.0, t_val))
++                        tempo_fijado = True
++                elif tag == "backup":
++                    dur_txt = _texto(_hijo(el, "duration"))
++                    if dur_txt:
++                        cursor_q = max(Fraction(0), cursor_q - Fraction(int(float(dur_txt))) / div_por_parte[p_idx])
++                elif tag == "forward":
++                    dur_txt = _texto(_hijo(el, "duration"))
++                    if dur_txt:
++                        cursor_q += Fraction(int(float(dur_txt))) / div_por_parte[p_idx]
++                        span_parte_q = max(span_parte_q, cursor_q)
++                elif tag == "note":
++                    if _hijo(el, "grace") is not None:
++                        continue
++                    dur_txt = _texto(_hijo(el, "duration"), "0")
++                    dur_q = Fraction(max(0, int(float(dur_txt)))) / div_por_parte[p_idx]
++                    es_acorde = _hijo(el, "chord") is not None
++                    on_q = ult_on_q if es_acorde else cursor_q
++                    if not es_acorde:
++                        ult_on_q = cursor_q
++                        cursor_q += dur_q
++                    span_parte_q = max(span_parte_q, on_q + dur_q)
++
++                    if p_fuga is None or _hijo(el, "rest") is not None:
++                        continue
++                    pitch_el = _hijo(el, "pitch")
++                    if pitch_el is None:
++                        continue
++                    step = _texto(_hijo(pitch_el, "step"))
++                    oct_txt = _texto(_hijo(pitch_el, "octave"))
++                    if step not in _STEP_PC or not oct_txt:
++                        continue
++                    alter_txt = _texto(_hijo(pitch_el, "alter"), "0")
++                    midi_p = 12 * (int(oct_txt) + 1) + _STEP_PC[step] + int(round(float(alter_txt)))
++                    if not (0 <= midi_p <= 127):
++                        continue
++
++                    tie_types = {t.attrib.get("type", "") for t in _hijos(el, "tie")}
++                    nots_el = _hijo(el, "notations")
++                    if nots_el is not None:
++                        tie_types |= {t.attrib.get("type", "") for t in _hijos(nots_el, "tied")}
++
++                    clave_lig = (p_fuga, midi_p)
++                    on_abs_q = tick_global_q + on_q
++                    if "stop" in tie_types and clave_lig in ligadas:
++                        on_orig_q, dur_acum_q = ligadas.pop(clave_lig)
++                        if "start" in tie_types:
++                            ligadas[clave_lig] = (on_orig_q, dur_acum_q + dur_q)
++                        else:
++                            notas_raw.append((on_orig_q, dur_acum_q + dur_q, midi_p, p_fuga))
++                    elif "start" in tie_types:
++                        ligadas[clave_lig] = (on_abs_q, dur_q)
++                    else:
++                        notas_raw.append((on_abs_q, dur_q, midi_p, p_fuga))
++
++            max_span_q = max(max_span_q, span_parte_q)
++
++        if es_implicito and Fraction(0) < max_span_q < time_sig_q:
++            largo_m_q = max_span_q
++        elif ts_en_compas or max_span_q == Fraction(0):
++            largo_m_q = time_sig_q
++        else:
++            largo_m_q = max(time_sig_q, max_span_q)
++        tick_global_q += largo_m_q
++
++    for (p_fuga, midi_p), (on_orig_q, dur_acum_q) in ligadas.items():
++        notas_raw.append((on_orig_q, dur_acum_q, midi_p, p_fuga))
++
++    notas = sorted(
++        ((_q(on_q), max(1, _q(dur_q)), int(p), int(part)) for on_q, dur_q, p, part in notas_raw),
++        key=lambda x: (x[0], x[2], x[3]),
++    )
++    if len(notas) < 4:
++        return None
++
++    # Marco inicial y modulaciones seccionales
++    if cambios_key:
++        cambios_key.sort(key=lambda x: x[0])
++        ton0, mod0 = cambios_key[0][1], cambios_key[0][2]
++        mods = [[tk, ton, mod] for tk, ton, mod in cambios_key if tk > 0]
++    else:
++        pieza_tmp = {"tpq": TPQ, "tempo": tempo_bpm, "compases": compases_ticks, "notas": notas}
++        ev_s, _ = ech_mod.a_segundos(pieza_tmp, max_compases=64)
++        ton0, mod0 = ech_mod.estimar_tonica_kk(ev_s) if ev_s else (0, "major")
++        mods = []
++
++    partes_activas = sorted({part for *_, part in notas})
++    progs_activos = {str(p): programas.get(p, 0) for p in partes_activas}
++    res = {
++        "id": pieza_id,
++        "fuente": fuente,
++        "tpq": TPQ,
++        "compases": compases_ticks,
++        "tonica": int(ton0),
++        "modo": mod0,
++        "tempo": round(float(tempo_bpm), 3),
++        "partes": len(partes_activas),
++        "programas": progs_activos,
++        "notas": [list(n) for n in notas],
++    }
++    if mods:
++        res["modulaciones"] = mods
++    return res
++
++
++def cargar_musicxml(ruta: str | Path, pieza_id: str | None = None, fuente: str = "pdmx") -> dict | None:
++    """Carga `.xml`, `.musicxml` o `.mxl` comprimido como diccionario FUGA a TPQ=12."""
++    path = Path(ruta)
++    pid = pieza_id or path.stem
++    if path.suffix.lower() == ".mxl":
++        with zipfile.ZipFile(path, "r") as zf:
++            candidato = None
++            if "META-INF/container.xml" in zf.namelist():
++                cont = ET.fromstring(zf.read("META-INF/container.xml"))
++                for rf in cont.iter():
++                    if _tag(rf) == "rootfile" and "full-path" in rf.attrib:
++                        candidato = rf.attrib["full-path"]
++                        break
++            if not candidato or candidato not in zf.namelist():
++                xmls = [
++                    n for n in sorted(zf.namelist())
++                    if n.lower().endswith((".xml", ".musicxml")) and not n.upper().startswith("META-INF/")
++                ]
++                if not xmls:
++                    raise ValueError(f"MXL sin archivo MusicXML interno: {path}")
++                candidato = xmls[0]
++            datos = zf.read(candidato)
++    else:
++        datos = path.read_bytes()
++    return parsear_musicxml_bytes(datos, pieza_id=pid, fuente=fuente)
++
++
++def cargar_midi(ruta: str | Path, pieza_id: str | None = None, fuente: str = "pdmx") -> dict | None:
++    """Carga un archivo `.mid`/`.midi` cuantizado a TPQ=12 con programas GM y cambios de tonalidad."""
++    ech_mod, _, tok_mod = _fuga_mods()
++    max_partes = tok_mod.MAX_PARTES
++    path = Path(ruta)
++    mid = mido.MidiFile(path)
++    tpq_orig = max(1, int(mid.ticks_per_beat))
++    escala = TPQ / float(tpq_orig)
++
++    tempo_us = 500000
++    tempo_fijado = False
++    ts_eventos: list[tuple[int, int, int]] = []  # (tick_orig, num, den)
++    ks_eventos: list[tuple[int, int, str]] = []  # (tick_orig, ton, modo)
++    progs_clave: dict[tuple[int, int], int] = {}  # (track_o_canal_key) -> gm_prog
++    activas: dict[tuple[int, int, int], int] = {}  # (track_idx, canal, pitch) -> tick_on
++    notas_raw: list[tuple[int, int, int, tuple[int, int]]] = []
++    max_tick = 0
++
++    for t_idx, track in enumerate(mid.tracks):
++        tick = 0
++        for msg in track:
++            tick += int(msg.time)
++            if tick > max_tick:
++                max_tick = tick
++            if msg.type == "set_tempo" and not tempo_fijado:
++                tempo_us = int(msg.tempo)
++                tempo_fijado = True
++            elif msg.type == "time_signature":
++                ts_eventos.append((tick, max(1, int(msg.numerator)), max(1, int(msg.denominator))))
++            elif msg.type == "key_signature" and msg.key in _KEY_SIG_MAP:
++                ton_k, mod_k = _KEY_SIG_MAP[msg.key]
++                ks_eventos.append((tick, ton_k, mod_k))
++            elif msg.type == "program_change":
++                ch = int(msg.channel)
++                if ch != 9:
++                    clave_p = (0 if ch > 0 else 1, ch if ch > 0 else t_idx)
++                    progs_clave[clave_p] = max(0, min(127, int(msg.program)))
++            elif msg.type == "note_on" and msg.velocity > 0:
++                ch = int(getattr(msg, "channel", 0))
++                if ch == 9:
++                    continue
++                clave_n = (t_idx, ch, int(msg.note))
++                if clave_n in activas:
++                    on_prev = activas.pop(clave_n)
++                    clave_p = (0 if ch > 0 else 1, ch if ch > 0 else t_idx)
++                    notas_raw.append((on_prev, max(1, tick - on_prev), int(msg.note), clave_p))
++                activas[clave_n] = tick
++            elif msg.type == "note_off" or (msg.type == "note_on" and msg.velocity == 0):
++                ch = int(getattr(msg, "channel", 0))
++                if ch == 9:
++                    continue
++                clave_n = (t_idx, ch, int(msg.note))
++                if clave_n in activas:
++                    on_prev = activas.pop(clave_n)
++                    clave_p = (0 if ch > 0 else 1, ch if ch > 0 else t_idx)
++                    notas_raw.append((on_prev, max(1, tick - on_prev), int(msg.note), clave_p))
++
++    for (t_idx, ch, pitch), on_prev in activas.items():
++        clave_p = (0 if ch > 0 else 1, ch if ch > 0 else t_idx)
++        notas_raw.append((on_prev, max(1, max_tick - on_prev), pitch, clave_p))
++
++    if not notas_raw:
++        return None
++
++    claves_orden = sorted({c for *_, c in notas_raw})[:max_partes]
++    mapa_parte = {c: idx for idx, c in enumerate(claves_orden)}
++    notas = sorted(
++        (
++            (
++                int(round(on * escala)),
++                max(1, int(round(dur * escala))),
++                int(pitch),
++                mapa_parte[cp],
++            )
++            for on, dur, pitch, cp in notas_raw
++            if cp in mapa_parte and 0 <= pitch <= 127
++        ),
++        key=lambda x: (x[0], x[2], x[3]),
++    )
++    if len(notas) < 4:
++        return None
++
++    # Rejilla de compases respetando cambios de compás en TPQ=12
++    fin_q = max(o + d for o, d, _, _ in notas)
++    ts_q = sorted((int(round(tk * escala)), int(round(4 * TPQ * num / den))) for tk, num, den in ts_eventos)
++    ts_q = [(max(0, tk), max(1, lar)) for tk, lar in ts_q]
++    compases_ticks = [0]
++    paso_cur = ts_q[0][1] if ts_q and ts_q[0][0] == 0 else 4 * TPQ
++    ts_idx = 1 if (ts_q and ts_q[0][0] == 0) else 0
++    while compases_ticks[-1] + paso_cur <= fin_q:
++        sig_tk = compases_ticks[-1] + paso_cur
++        while ts_idx < len(ts_q) and ts_q[ts_idx][0] <= sig_tk:
++            paso_cur = ts_q[ts_idx][1]
++            ts_idx += 1
++        compases_ticks.append(sig_tk)
++
++    bpm = round(60_000_000.0 / max(1, tempo_us), 3)
++    if ks_eventos:
++        ks_q = sorted((int(round(tk * escala)), ton, mod) for tk, ton, mod in ks_eventos)
++        ton0, mod0 = ks_q[0][1], ks_q[0][2]
++        mods_map: dict[int, tuple[int, str]] = {}
++        for tk, ton, mod in ks_q:
++            b_idx = max(0, bisect.bisect_right(compases_ticks, tk) - 1)
++            tk_b = compases_ticks[b_idx]
++            if tk_b > 0:
++                mods_map[tk_b] = (ton, mod)
++        mods = [[tk_b, ton, mod] for tk_b, (ton, mod) in sorted(mods_map.items())]
++    else:
++        pieza_tmp = {"tpq": TPQ, "tempo": bpm, "compases": compases_ticks, "notas": notas}
++        ev_s, _ = ech_mod.a_segundos(pieza_tmp, max_compases=64)
++        ton0, mod0 = ech_mod.estimar_tonica_kk(ev_s) if ev_s else (0, "major")
++        mods = []
++
++    progs = {str(idx): progs_clave.get(cp, 0) for cp, idx in mapa_parte.items()}
++    res = {
++        "id": pieza_id or path.stem,
++        "fuente": fuente,
++        "tpq": TPQ,
++        "compases": compases_ticks,
++        "tonica": int(ton0),
++        "modo": mod0,
++        "tempo": bpm,
++        "partes": len(mapa_parte),
++        "programas": progs,
++        "notas": [list(n) for n in notas],
++    }
++    if mods:
++        res["modulaciones"] = mods
++    return res
++
++
++def _leer_catalogo(ruta: Path) -> dict[str, dict]:
++    """Lee un catálogo PDMX en CSV o JSONL indexando por ruta normalizada y nombre de archivo."""
++    idx: dict[str, dict] = {}
++    if ruta.suffix.lower() == ".jsonl":
++        with open(ruta, encoding="utf-8") as f:
++            filas = [json.loads(ln) for ln in f if ln.strip()]
++    else:
++        with open(ruta, encoding="utf-8", newline="") as f:
++            filas = list(csv.DictReader(f))
++    for fila in filas:
++        ruta_val = next(
++            (fila[k] for k in ("ruta", "path", "file", "filename", "mxl", "xml", "musicxml", "midi", "mid") if fila.get(k)),
++            "",
++        )
++        lic = next(
++            (fila[k] for k in ("licencia", "license", "licence", "rights", "copyright") if k in fila),
++            "",
++        )
++        conflicto = str(fila.get("license_conflict", "")).strip().lower() in ("1", "true", "yes")
++        info = {
++            "licencia": "" if conflicto else str(lic or "").strip(),
++            "fuente": str(fila.get("fuente") or fila.get("source") or "").strip(),
++            "id": str(fila.get("id") or "").strip(),
++        }
++        if ruta_val:
++            norm = Path(ruta_val).as_posix().lstrip("./")
++            idx[norm] = info
++            idx[Path(norm).name] = info
++        if info["id"]:
++            idx[info["id"]] = info
++    return idx
++
++
++def _buscar_en_catalogo(catalogo: dict[str, dict], rel: str, nombre: str) -> dict | None:
++    return catalogo.get(rel) or catalogo.get(nombre)
++
++
++def ingerir_fuentes(
++    entradas: list[str],
++    out_jsonl: str,
++    catalogo: str = "",
++    fuente: str = "pdmx",
++    deduplicar: bool = False,
++    h_cluster: int = 8,
++    umbral_jaccard: float = 0.5,
++    limite: int = 0,
++    exigir_licencia: bool = False,
++) -> dict:
++    """Ingiere XML/MusicXML/MXL/MIDI o JSONL existente, filtra licencias y estampa `cluster_id`."""
++    cat = _leer_catalogo(Path(catalogo)) if catalogo else None
++    exigir = exigir_licencia or (cat is not None)
++
++    archivos: list[tuple[Path, str]] = []
++    piezas_brutas: list[dict] = []
++    exts = {".xml", ".musicxml", ".mxl", ".mid", ".midi"}
++
++    for ent in entradas:
++        p = Path(ent)
++        if p.is_file():
++            if p.suffix.lower() == ".jsonl":
++                with open(p, encoding="utf-8") as f:
++                    for ln in f:
++                        if ln.strip():
++                            piezas_brutas.append(json.loads(ln))
++            elif p.suffix.lower() in exts:
++                archivos.append((p, p.name))
++        elif p.is_dir():
++            for f in sorted(p.rglob("*")):
++                if f.is_file() and f.suffix.lower() in exts:
++                    archivos.append((f, f.relative_to(p).as_posix()))
++
++    rechazadas_licencia = 0
++    errores: list[tuple[str, str]] = []
++    descartadas_cortas = 0
++
++    if cat is not None and piezas_brutas:
++        filtradas: list[dict] = []
++        for pz in piezas_brutas:
++            pid = str(pz.get("id", ""))
++            meta = cat.get(pid) or cat.get(pid.split("#")[0]) or cat.get(Path(pid.split("#")[0]).name)
++            lic = meta["licencia"] if meta else str(pz.get("licencia", ""))
++            if not es_licencia_permisiva(lic):
++                rechazadas_licencia += 1
++                continue
++            filtradas.append({**pz, "licencia": lic})
++        piezas_brutas = filtradas
++
++    for ruta, rel in archivos:
++        if limite and len(piezas_brutas) >= limite:
++            break
++        lic = ""
++        fuente_pz = fuente
++        pid = rel
++        if cat is not None:
++            meta = _buscar_en_catalogo(cat, rel, ruta.name)
++            lic = meta["licencia"] if meta else ""
++            if meta and meta["fuente"]:
++                fuente_pz = meta["fuente"]
++            if meta and meta["id"]:
++                pid = meta["id"]
++        if exigir and not es_licencia_permisiva(lic):
++            rechazadas_licencia += 1
++            continue
++        try:
++            ext = ruta.suffix.lower()
++            if ext in (".mid", ".midi"):
++                pz = cargar_midi(ruta, pieza_id=f"{pid}#0", fuente=fuente_pz)
++            else:
++                pz = cargar_musicxml(ruta, pieza_id=f"{pid}#0", fuente=fuente_pz)
++        except Exception as exc:
++            errores.append((rel, f"{type(exc).__name__}: {exc}"[:200]))
++            continue
++        if pz is None:
++            descartadas_cortas += 1
++            continue
++        if lic:
++            pz["licencia"] = lic
++        piezas_brutas.append(pz)
++
++    if limite and len(piezas_brutas) > limite:
++        piezas_brutas = piezas_brutas[:limite]
++
++    _, gim_mod, _ = _fuga_mods()
++    etiquetadas, stats_cl = gim_mod.etiquetar_clusters(
++        piezas_brutas,
++        h=h_cluster,
++        umbral_jaccard=umbral_jaccard,
++        modo="invariante",
++        deduplicar=deduplicar,
++    )
++
++    out_path = Path(out_jsonl)
++    out_path.parent.mkdir(parents=True, exist_ok=True)
++    with open(out_path, "w", encoding="utf-8") as f:
++        for pz in etiquetadas:
++            f.write(json.dumps(pz, ensure_ascii=False, separators=(",", ":")) + "\n")
++
++    return {
++        "entrada_archivos": len(archivos),
++        "piezas_ingeridas": len(piezas_brutas),
++        "rechazadas_licencia": rechazadas_licencia,
++        "descartadas_cortas": descartadas_cortas,
++        "errores": errores,
++        "deduplicado": bool(deduplicar),
++        **stats_cl,
++    }
++
++
++def main(argv=None) -> int:
++    ap = argparse.ArgumentParser(description="Ingestión PDMX / MusicXML / MIDI sin fugas por clúster")
++    ap.add_argument("--entrada", nargs="+", required=True, help="carpetas o archivos (.xml, .musicxml, .mxl, .mid, .jsonl)")
++    ap.add_argument("--catalogo", default="", help="CSV o JSONL de metadatos con columna de licencia")
++    ap.add_argument("--fuente", default="pdmx", help="etiqueta de estilo por defecto si no la fija el catálogo")
++    ap.add_argument("--deduplicar", action="store_true", help="conserva solo la versión más completa de cada clúster")
++    ap.add_argument("--h_cluster", type=int, default=8)
++    ap.add_argument("--umbral_jaccard", type=float, default=0.5)
++    ap.add_argument("--limite", type=int, default=0)
++    ap.add_argument("--exigir_licencia", action="store_true")
++    ap.add_argument("--resumen", default="", help="ruta JSON opcional con estadísticas de ingestión")
++    ap.add_argument("--out", required=True)
++    a = ap.parse_args(argv)
++
++    res = ingerir_fuentes(
++        a.entrada,
++        a.out,
++        catalogo=a.catalogo,
++        fuente=a.fuente,
++        deduplicar=a.deduplicar,
++        h_cluster=a.h_cluster,
++        umbral_jaccard=a.umbral_jaccard,
++        limite=a.limite,
++        exigir_licencia=a.exigir_licencia,
++    )
++    if a.resumen:
++        os.makedirs(os.path.dirname(a.resumen) or ".", exist_ok=True)
++        with open(a.resumen, "w", encoding="utf-8") as f:
++            json.dump(res, f, indent=2, ensure_ascii=False)
++    print(json.dumps(res, ensure_ascii=False), flush=True)
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tests/test_paso4.py b/tests/test_paso4.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_paso4.py
+@@ -0,0 +1,558 @@
++"""Pruebas unitarias y de integración del Paso 4: PDMX/MIDI, Tokenizador v2, cubetas, compile y Goldfish."""
++from __future__ import annotations
++
++import csv
++import hashlib
++import importlib.util
++import json
++import zipfile
++from pathlib import Path
++
++import mido
++import torch
++import torch.nn.functional as F
++
++from fuga.data import CUBETAS_DEFECTO, colar, largo_cubeta, particion, secuencias, trozos_eval
++from fuga.gim import (
++    ataques_goldfish_pieza,
++    construir_indice,
++    etiquetar_clusters,
++    indices_ataques_goldfish,
++    tabla_df_goldfish,
++    veto_gim_smc,
++)
++from fuga.interprete import main as interprete_main
++from fuga.model import Transformer, config
++from fuga.render import a_midi, a_midi_eventos
++from fuga.sample import cargar_modelo
++from fuga.sample import main as sample_main
++from fuga.smc import generar_smc
++from fuga.tokenizer import Decodificador, Vocab, codificar, decodificar, segmentar
++from fuga.train import main as train_main
++
++RAIZ = Path(__file__).resolve().parents[1]
++
++
++def _cargar_pdmx():
++    spec = importlib.util.spec_from_file_location("extraer_pdmx", RAIZ / "scripts" / "extraer_pdmx.py")
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    return mod
++
++
++def _pieza_modulada(semilla: int = 0) -> dict:
++    notas = []
++    # Compases 0..3 en Do mayor (tonica=0, desp=0), compases 4..7 en Fa mayor (tonica=5, desp=5),
++    # compases 8..11 en La menor (tonica=9, desp=-3)
++    mot_c = [(0, 12, 60), (12, 12, 62), (24, 6, 64), (30, 6, 65), (36, 12, 67)]
++    mot_f = [(0, 12, 65), (12, 12, 67), (24, 6, 69), (30, 6, 70), (36, 12, 72)]
++    mot_a = [(0, 12, 69), (12, 12, 71), (24, 6, 72), (30, 6, 74), (36, 12, 76)]
++    for b in range(12):
++        base = b * 48
++        mot = mot_c if b < 4 else mot_f if b < 8 else mot_a
++        shift = 2 if b in (1, 5, 9) else 0
++        for o, d, pit in mot:
++            notas.append((base + o, d, pit + shift, 0))
++            notas.append((base + o, d, pit - 12 + shift, 1))
++    return {
++        "id": f"mod_{semilla}#0",
++        "fuente": "sint",
++        "tpq": 12,
++        "compases": [b * 48 for b in range(12)],
++        "tonica": 0,
++        "modo": "major",
++        "modulaciones": [[4 * 48, 5, "major"], [8 * 48, 9, "minor"]],
++        "tempo": 100.0,
++        "partes": 2,
++        "programas": {0: 40, 1: 73},
++        "notas": sorted(notas),
++    }
++
++
++def test_vocab_v02_bit_identico_y_extensiones_opt_in():
++    estilos = ["bach", "mozart", "sint"]
++    v_def = Vocab(estilos)
++    v_exp = Vocab(estilos, instrumentos=False, modulaciones=False)
++    assert v_def.itos == v_exp.itos
++    assert v_def.stoi == v_exp.stoi
++    assert v_def.instrumentos is False and v_def.modulaciones is False
++    assert not any(tok.startswith("PROG_") for tok in v_def.itos)
++
++    v_inst = Vocab(estilos, instrumentos=True, modulaciones=False)
++    assert len(v_inst) == len(v_def) + 128
++    assert v_inst.itos[: len(v_def)] == v_def.itos
++    assert v_inst["PROG_0"] == len(v_def) and v_inst["PROG_127"] == len(v_def) + 127
++
++    v_ambos = Vocab(estilos, instrumentos=True, modulaciones=True)
++    assert len(v_ambos) == len(v_inst)
++    assert v_ambos.instrumentos is True and v_ambos.modulaciones is True
++
++
++def test_tokenizador_v2_instrumentos_ida_y_vuelta_y_midi(tmp_path):
++    voc = Vocab(["sint"], instrumentos=True, modulaciones=False)
++    pz = {
++        "id": "inst#0",
++        "fuente": "sint",
++        "tpq": 12,
++        "compases": [0, 48, 96],
++        "tonica": 0,
++        "modo": "major",
++        "tempo": 120.0,
++        "partes": 2,
++        "programas": {0: 40, 1: 73},
++        "notas": [
++            (0, 12, 64, 0), (12, 12, 67, 0), (24, 12, 72, 0), (36, 12, 67, 0),
++            (0, 24, 48, 1), (24, 24, 55, 1),
++            (48, 12, 64, 0), (60, 12, 67, 0), (72, 12, 72, 0), (84, 12, 67, 0),
++            (48, 24, 48, 1), (72, 24, 55, 1),
++        ],
++    }
++    cod, _ = codificar(pz, voc, eco=True, relativo=False)
++    toks = [voc.itos[i] for i in cod.ids]
++    assert toks.count("PROG_40") == 1 and toks.count("PROG_73") == 1
++    dec = decodificar(cod.ids, voc, eco=True, estricto=True, relativo=False)
++    assert dec.fin is True
++    assert dec.programas == {0: 40, 1: 73}
++    assert dec.notas() == sorted(pz["notas"])
++
++    # Verificar escritura MIDI con program_change en canales != 9 y percusión -1 en canal 9
++    ruta_mid = tmp_path / "multi.mid"
++    a_midi(dec.notas(), str(ruta_mid), programas=dec.programas)
++    mf = mido.MidiFile(ruta_mid)
++    progs_mid = [(m.channel, m.program) for tr in mf.tracks for m in tr if m.type == "program_change"]
++    assert (0, 40) in progs_mid and (1, 73) in progs_mid
++    assert all(ch != 9 for ch, _ in progs_mid)
++
++    ruta_ev = tmp_path / "ev_perc.mid"
++    a_midi_eventos([(0.0, 0.4, 60, 80, 0), (0.0, 0.2, 36, 90, 9)], str(ruta_ev), programas={0: 24, 9: -1})
++    mf_ev = mido.MidiFile(ruta_ev)
++    progs_ev = [(m.channel, m.program) for tr in mf_ev.tracks for m in tr if m.type == "program_change"]
++    assert progs_ev == [(0, 24)]
++    canales_notas = {m.channel for tr in mf_ev.tracks for m in tr if m.type == "note_on"}
++    assert canales_notas == {0, 9}
++
++
++def test_tokenizador_v2_modulaciones_seccionales_eco_y_relativo():
++    voc_v2 = Vocab(["sint"], instrumentos=True, modulaciones=True)
++    voc_v02 = Vocab(["sint"], instrumentos=False, modulaciones=False)
++    pz = _pieza_modulada(0)
++    _, segs_ref = segmentar(pz, t=0, relativo=False, modulaciones=True)
++    esperado = sorted(
++        (b * 48 + pos, dur, pit, p)
++        for b, sb in enumerate(segs_ref)
++        for p, seg in sb.items()
++        for pos, pit, dur in seg
++    )
++
++    for eco in (False, True):
++        for rel in (False, True):
++            for fant in (False, True):
++                cod, _ = codificar(pz, voc_v2, eco=eco, relativo=rel, fantasma=fant)
++                toks = [voc_v2.itos[i] for i in cod.ids]
++                assert "KEY_5_major" in toks and "KEY_9_minor" in toks
++                dec = decodificar(cod.ids, voc_v2, eco=eco, estricto=True, relativo=rel, fantasma=fant)
++                assert dec.fin is True
++                assert dec.notas() == esperado
++                assert dec.programas == {0: 40, 1: 73}
++                assert dec.marcos[:4] == [(0, "major")] * 4
++                assert dec.marcos[4:8] == [(5, "major")] * 4
++                assert dec.marcos[8:12] == [(9, "minor")] * 4
++                assert dec.desps[:4] == ([0] * 4)
++                assert dec.desps[4:8] == ([5] * 4 if rel else [0] * 4)
++                assert dec.desps[8:12] == ([-3] * 4 if rel else [0] * 4)
++
++    # Trozos consecutivos con b0 > 0 (secuencias y trozos_eval) deben decodificarse estrictamente
++    seqs = secuencias([pz], voc_v2, "eco", ctx=120, n_transp=1, relativo=True)
++    assert len(seqs) >= 2
++    for arr, _, _ in seqs:
++        decodificar(arr.tolist(), voc_v2, eco=True, estricto=True, relativo=True)
++    tev = trozos_eval([pz], voc_v2, ctx=140, relativo=True)
++    assert len(tev["eco"]) >= 2
++
++    # Gramática estricta rechaza KEY_* seccional cuando modulaciones=False o cuando aparece doble KEY_* en el mismo compás
++    dec_no_mod = Decodificador(voc_v02, eco=True, relativo=True)
++    for s in ("<bos>", "STY_sint", "KEY_0_major", "TEMPO_8", "BAR", "BL_48"):
++        dec_no_mod.paso(voc_v02[s])
++    assert voc_v02["KEY_5_major"] not in dec_no_mod.permitidos()
++
++    dec_mod = Decodificador(voc_v2, eco=True, relativo=True)
++    for s in ("<bos>", "STY_sint", "KEY_0_major", "TEMPO_8", "BAR", "BL_48", "KEY_5_major"):
++        dec_mod.paso(voc_v2[s])
++    assert dec_mod.fase == "post_key"
++    assert voc_v2["KEY_9_minor"] not in dec_mod.permitidos()
++
++
++def test_persistencia_checkpoint_cargar_modelo_sample_y_smc(tmp_path):
++    piezas = []
++    for k in range(32):
++        pz = _pieza_modulada(k)
++        pz["id"] = f"lib_{k}#0"
++        piezas.append(pz)
++    datos = tmp_path / "corpus_v2.jsonl"
++    datos.write_text("\n".join(json.dumps(p) for p in piezas) + "\n", encoding="utf-8")
++
++    run_dir = tmp_path / "run_v2"
++    log = train_main([
++        "--datos", str(datos),
++        "--modo", "eco_rel",
++        "--preset", "nano",
++        "--ctx", "256",
++        "--pasos", "3",
++        "--eval_cada", "0",
++        "--tokens_por_lote", "512",
++        "--device", "cpu",
++        "--instrumentos",
++        "--modulaciones",
++        "--out", str(run_dir),
++    ])
++    assert log["final"]["paso"] == 3
++
++    ck = torch.load(run_dir / "modelo.pt", map_location="cpu", weights_only=False)
++    assert ck["instrumentos"] is True and ck["modulaciones"] is True
++    assert ck["config"]["extra"] == {"instrumentos": True, "modulaciones": True}
++
++    modelo, voc, op = cargar_modelo(str(run_dir / "modelo.pt"), "cpu")
++    assert op == {"eco": True, "fantasma": False, "relativo": True}
++    assert voc.instrumentos is True and voc.modulaciones is True
++
++    out_sample = tmp_path / "sample_out"
++    sample_main([
++        "--ckpt", str(run_dir / "modelo.pt"),
++        "--n", "1",
++        "--compases", "4",
++        "--interpretar", "neutro",
++        "--out", str(out_sample),
++    ])
++    assert (out_sample / "muestra_00.mid").exists()
++    assert (out_sample / "muestra_00_neutro.mid").exists()
++
++    res_smc = generar_smc(
++        modelo,
++        voc,
++        op["eco"],
++        particulas=2,
++        plan="AABA",
++        compases_seccion=1,
++        max_tokens=200,
++        semilla=0,
++        relativo=op["relativo"],
++        fantasma=op["fantasma"],
++    )
++    assert res_smc.particulas_vivas >= 1
++    assert res_smc.dec.bar + 1 == 4
++
++    # También verificar interprete CLI reenviando programas de la pieza
++    out_it = tmp_path / "it_out"
++    interprete_main(["--datos", str(datos), "--indice", "0", "--estilo", "neutro", "--out", str(out_it)])
++    mid_it = mido.MidiFile(next(out_it.glob("*_neutro.mid")))
++    progs_it = {m.program for tr in mid_it.tracks for m in tr if m.type == "program_change"}
++    assert {40, 73} <= progs_it
++
++
++def test_extraer_pdmx_musicxml_mxl_midi_licencias_y_clusters(tmp_path):
++    pdmx = _cargar_pdmx()
++    assert pdmx.es_licencia_permisiva("CC0") is True
++    assert pdmx.es_licencia_permisiva("Public Domain") is True
++    assert pdmx.es_licencia_permisiva("PD") is True
++    assert pdmx.es_licencia_permisiva("CC-BY-NC") is False
++    assert pdmx.es_licencia_permisiva("CC-BY-ND") is False
++    assert pdmx.es_licencia_permisiva("CC0 NonCommercial") is False
++    assert pdmx.es_licencia_permisiva("") is False
++
++    # MusicXML con anacrusa (implicit="yes"), acorde (<chord/>), ligadura (<tie/>), <backup/>,
++    # <midi-program> y nombre de instrumento sin <midi-program>
++    xml_ok = """<?xml version="1.0" encoding="UTF-8"?>
++<score-partwise version="3.1">
++  <part-list>
++    <score-part id="P1">
++      <part-name>Violin</part-name>
++      <midi-instrument id="P1-I1"><midi-program>41</midi-program></midi-instrument>
++    </score-part>
++    <score-part id="P2">
++      <part-name>Cello Solo</part-name>
++    </score-part>
++  </part-list>
++  <part id="P1">
++    <measure number="0" implicit="yes">
++      <attributes><divisions>2</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
++      <direction><sound tempo="120"/></direction>
++      <note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration></note>
++    </measure>
++    <measure number="1">
++      <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><tie type="start"/></note>
++      <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><tie type="stop"/></note>
++      <backup><duration>4</duration></backup>
++      <note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration></note>
++      <note><chord/><pitch><step>G</step><octave>5</octave></pitch><duration>4</duration></note>
++    </measure>
++    <measure number="2">
++      <attributes><key><fifths>1</fifths><mode>major</mode></key></attributes>
++      <note><pitch><step>G</step><octave>5</octave></pitch><duration>2</duration></note>
++      <note><pitch><step>F</step><alter>1</alter><octave>5</octave></pitch><duration>2</duration></note>
++      <note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration></note>
++      <note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration></note>
++    </measure>
++    <measure number="3">
++      <note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration></note>
++      <note><pitch><step>F</step><alter>1</alter><octave>5</octave></pitch><duration>2</duration></note>
++      <note><pitch><step>G</step><octave>5</octave></pitch><duration>4</duration></note>
++    </measure>
++  </part>
++  <part id="P2">
++    <measure number="0" implicit="yes">
++      <attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
++      <note><rest/><duration>2</duration></note>
++    </measure>
++    <measure number="1">
++      <note><pitch><step>C</step><octave>3</octave></pitch><duration>8</duration></note>
++    </measure>
++    <measure number="2">
++      <note><pitch><step>D</step><octave>3</octave></pitch><duration>8</duration></note>
++    </measure>
++    <measure number="3">
++      <note><pitch><step>G</step><octave>2</octave></pitch><duration>8</duration></note>
++    </measure>
++  </part>
++</score-partwise>
++"""
++    # Versión casi idéntica con una nota menos en el bajo para probar --deduplicar (conserva la más completa)
++    xml_dup = xml_ok.replace("<note><pitch><step>G</step><octave>2</octave></pitch><duration>8</duration></note>", "")
++
++    ent_dir = tmp_path / "raw"
++    ent_dir.mkdir()
++    (ent_dir / "p1.musicxml").write_text(xml_ok, encoding="utf-8")
++    with zipfile.ZipFile(ent_dir / "p2.mxl", "w") as zf:
++        zf.writestr("META-INF/container.xml", "<container><rootfiles><rootfile full-path='a.xml'/></rootfiles></container>")
++        zf.writestr("a.xml", xml_dup)
++
++    # MIDI con program_change, time_signature 3/4 y modulación
++    mid = mido.MidiFile(ticks_per_beat=480)
++    tr = mido.MidiTrack()
++    mid.tracks.append(tr)
++    tr.append(mido.MetaMessage("set_tempo", tempo=500000, time=0))
++    tr.append(mido.MetaMessage("time_signature", numerator=3, denominator=4, time=0))
++    tr.append(mido.MetaMessage("key_signature", key="D", time=0))
++    tr.append(mido.Message("program_change", program=68, channel=0, time=0))
++    for p in (62, 66, 69):
++        tr.append(mido.Message("note_on", note=p, velocity=80, channel=0, time=0))
++        tr.append(mido.Message("note_off", note=p, velocity=0, channel=0, time=480))
++    tr.append(mido.MetaMessage("key_signature", key="Bm", time=0))
++    for p in (71, 74, 78):
++        tr.append(mido.Message("note_on", note=p, velocity=80, channel=0, time=0))
++        tr.append(mido.Message("note_off", note=p, velocity=0, channel=0, time=480))
++    mid.save(ent_dir / "p3.mid")
++    (ent_dir / "rechazada.musicxml").write_text(xml_ok, encoding="utf-8")
++
++    cat = tmp_path / "cat.csv"
++    with open(cat, "w", encoding="utf-8", newline="") as fc:
++        w = csv.DictWriter(fc, fieldnames=["ruta", "licencia", "fuente"])
++        w.writeheader()
++        w.writerows([
++            {"ruta": "p1.musicxml", "licencia": "CC0", "fuente": "pdmx"},
++            {"ruta": "p2.mxl", "licencia": "Public Domain", "fuente": "pdmx"},
++            {"ruta": "p3.mid", "licencia": "PD", "fuente": "pdmx"},
++            {"ruta": "rechazada.musicxml", "licencia": "CC-BY-NC", "fuente": "pdmx"},
++        ])
++
++    out_all = tmp_path / "all.jsonl"
++    res_all = pdmx.ingerir_fuentes([str(ent_dir)], str(out_all), catalogo=str(cat), deduplicar=False)
++    assert res_all["rechazadas_licencia"] == 1
++    assert res_all["piezas_ingeridas"] == 3
++    piezas_all = [json.loads(ln) for ln in out_all.read_text(encoding="utf-8").splitlines()]
++    por_id = {p["id"]: p for p in piezas_all}
++    p1 = por_id["p1.musicxml#0"]
++    assert p1["tpq"] == 12
++    assert p1["compases"][0] == 0 and p1["compases"][1] == 12  # anacrusa de 1 negra = 12 ticks
++    assert p1["programas"] == {"0": 40, "1": 42}              # midi-program 41->40 y nombre Cello->42
++    assert p1["modulaciones"] == [[60, 7, "major"]]
++    assert any(n[1] == 48 and n[2] == 72 and n[3] == 0 for n in p1["notas"])  # tie fusionada 24+24=48
++
++    p3 = por_id["p3.mid#0"]
++    assert p3["programas"] == {"0": 68}
++    assert p3["compases"] == [0, 36, 72]
++    assert p3["modulaciones"] == [[36, 11, "minor"]]
++
++    # Deduplicación (--deduplicar) y partición sin fuga por cluster_id
++    out_dedup = tmp_path / "dedup.jsonl"
++    res_dedup = pdmx.ingerir_fuentes([str(ent_dir)], str(out_dedup), catalogo=str(cat), deduplicar=True, h_cluster=6)
++    assert res_dedup["n_conservadas"] < res_dedup["piezas_ingeridas"]
++
++    pz_extra_dup = {
++        **p1,
++        "id": "otro_origen_lejano/copia.xml#0",
++        "tempo": 135.0,
++        "notas": [[on, dur, pit + 5, pt] for on, dur, pit, pt in p1["notas"][:-1]],
++    }
++    et, _ = etiquetar_clusters([p1, pz_extra_dup], h=6, umbral_jaccard=0.5, deduplicar=False)
++    assert et[0]["cluster_id"] == et[1]["cluster_id"]
++    dedup, _ = etiquetar_clusters([p1, pz_extra_dup], h=6, umbral_jaccard=0.5, deduplicar=True)
++    assert len(dedup) == 1 and dedup[0]["id"] == p1["id"]
++
++    # particion() usa cluster_id cuando existe y mantiene SHA-1 histórico de id.split("#")[0] si falta
++    p_a = {"id": "lib_alpha/a.mid#0", "cluster_id": "cl_fijo_0"}
++    p_b = {"id": "lib_beta/b.mid#0", "cluster_id": "cl_fijo_0"}
++    assert particion(p_a) == particion(p_b)
++    for k in range(30):
++        pid = f"origen_{k}/obra.mxl#0"
++        h = int(hashlib.sha1(pid.split("#")[0].encode()).hexdigest(), 16) % 100
++        esp = "val" if h < 5 else "test" if h < 10 else "train"
++        assert particion({"id": pid}) == esp
++
++
++def test_colar_cubetas_exactitud_tope_ctx_y_compile_fallback(tmp_path):
++    voc = Vocab(["sint"])
++    pz = _pieza_modulada(1)
++    seqs = secuencias([pz], voc, "eco", ctx=300, n_transp=1, relativo=True)
++    # Secuencia de longitud ~180..240 con tope ctx=200 o ctx=300
++    assert largo_cubeta(200, CUBETAS_DEFECTO, ctx=300) == 256
++    assert largo_cubeta(270, CUBETAS_DEFECTO, ctx=300) == 300
++    assert largo_cubeta(100, CUBETAS_DEFECTO, ctx=300) == 128
++
++    # Colar con cubetas da exactamente la misma pérdida que colar sin cubetas
++    torch.manual_seed(0)
++    m = Transformer(config("nano", vocab=len(voc), ctx=300, dropout=0.0)).eval()
++    idx = [0]
++    ids_e, pos_e, m_e = colar(seqs, idx, cubetas=None, ctx=300)
++    ids_c, pos_c, m_c = colar(seqs, idx, cubetas=CUBETAS_DEFECTO, ctx=300)
++    assert ids_c.shape[1] in (128, 256, 300)
++    assert ids_c.shape[1] <= 300
++    with torch.no_grad():
++        def _loss(ids, pos, mask):
++            lg = m(ids, pos)[:, :-1]
++            obj, mm = ids[:, 1:], mask[:, 1:]
++            per = F.cross_entropy(lg.reshape(-1, lg.shape[-1]), obj.reshape(-1), reduction="none").view_as(obj)
++            return float(((per * mm).sum() / mm.sum()).item())
++
++        assert abs(_loss(ids_e, pos_e, m_e) - _loss(ids_c, pos_c, m_c)) < 1e-6
++
++    # Verificar --compile en train_main (activo o fallback limpio) sin prefijos _orig_mod.
++    piezas = [{**pz, "id": f"c{i}#0"} for i in range(30)]
++    datos = tmp_path / "c.jsonl"
++    datos.write_text("\n".join(json.dumps(p) for p in piezas) + "\n", encoding="utf-8")
++    run_c = tmp_path / "run_compile"
++    log_c = train_main([
++        "--datos", str(datos),
++        "--modo", "eco_rel",
++        "--preset", "nano",
++        "--ctx", "256",
++        "--pasos", "2",
++        "--eval_cada", "0",
++        "--tokens_por_lote", "512",
++        "--device", "cpu",
++        "--compile",
++        "--out", str(run_c),
++    ])
++    assert log_c["compile"]["solicitado"] is True
++    assert log_c["compile"]["backend"] in ("inductor", "eager_fallback")
++    ck = torch.load(run_c / "modelo.pt", map_location="cpu", weights_only=False)
++    assert not any(k.startswith("_orig_mod.") for k in ck["modelo"])
++
++
++def test_goldfish_invariante_df_cluster_primera_aparicion_y_train(tmp_path):
++    # Pieza canario con 10 notas idiosincráticas + repetición interna exacta en la segunda mitad
++    notas_mitad = [(i * 12, 12, pit, 0) for i, pit in enumerate((60, 67, 61, 70, 63, 72, 65, 74))]
++    notas_rep = [(96 + on, dur, pit, pt) for on, dur, pit, pt in notas_mitad]
++    can = {
++        "id": "can#0",
++        "fuente": "sint",
++        "tpq": 12,
++        "compases": [b * 48 for b in range(4)],
++        "tonica": 0,
++        "modo": "major",
++        "tempo": 100.0,
++        "partes": 1,
++        "notas": notas_mitad + notas_rep,
++    }
++    can_tr = {
++        **can,
++        "id": "can_tr#0",
++        "tempo": 135.0,
++        "notas": [(on, dur, pit + 5, pt) for on, dur, pit, pt in can["notas"]],
++    }
++
++    # Invariancia exacta a transposición (+5) y tempo (x1.35)
++    idx_a = indices_ataques_goldfish(can, k=2, df_max=3, sal="sal-test")
++    idx_b = indices_ataques_goldfish(can_tr, k=2, df_max=3, sal="sal-test")
++    assert len(idx_a) > 0
++    assert idx_a == idx_b
++
++    # Exención de repetición interna: la primera aparición puede enmascararse, la repetición interna estricta (g >= 12) queda exenta
++    idx_k1 = indices_ataques_goldfish(can, k=1, df_max=10, sal="sal-test", eximir_repeticion_interna=True)
++    assert {4, 5, 6, 7} <= idx_k1
++    assert not any(g >= 12 for g in idx_k1)
++
++    # Exención por DF_cluster: motivo común en 5 clústeres distintos -> DF=5 > df_max=3 -> 0 enmascarados con k=1
++    comun_piezas = [
++        {
++            **can,
++            "id": f"comun_{j}#0",
++            "cluster_id": f"cl_comun_{j}",
++            "notas": [(on, dur, pit + j, pt) for on, dur, pit, pt in notas_mitad],
++        }
++        for j in range(5)
++    ]
++    df_comun = tabla_df_goldfish(comun_piezas)
++    assert min(df_comun.values()) == 5
++    assert indices_ataques_goldfish(comun_piezas[0], k=1, df_max=3, df_tabla=df_comun) == set()
++
++    # Copias transpuestas de un mismo canario sin cluster_id previo deben contarse como DF=1 (un solo clúster)
++    df_can_auto = tabla_df_goldfish([can, can_tr])
++    assert max(df_can_auto.values()) == 1
++    assert len(ataques_goldfish_pieza(can, k=1, df_max=3, df_tabla=df_can_auto)) > 0
++
++    # Integración con secuencias() y train_main --goldfish_k 1 (para verificar >0 tokens enmascarados)
++    voc = Vocab(["sint"])
++    seqs_gf = secuencias([can], voc, "eco", ctx=256, n_transp=1, goldfish_k=1, goldfish_df_max=3)
++    assert seqs_gf[0][2] is not None and (~seqs_gf[0][2]).sum() > 0
++
++    datos = tmp_path / "gf.jsonl"
++    corpus_gf = [{**can, "id": f"p_{i}#0"} for i in range(25)]
++    datos.write_text("\n".join(json.dumps(p) for p in corpus_gf) + "\n", encoding="utf-8")
++    log_gf = train_main([
++        "--datos", str(datos),
++        "--modo", "eco",
++        "--n_transp", "1",
++        "--preset", "nano",
++        "--ctx", "256",
++        "--pasos", "2",
++        "--eval_cada", "0",
++        "--tokens_por_lote", "512",
++        "--device", "cpu",
++        "--goldfish_k", "1",
++        "--goldfish_df_max", "50",
++        "--out", str(tmp_path / "run_gf"),
++    ])
++    assert log_gf["goldfish"]["fraccion_enmascarada"] > 0.0
++
++
++def test_veto_gim_smc_eco_tr_prefijo_corto():
++    """Ancla del hallazgo G4: con < h_eff - 1 notas previas, eco_tr debe vetar TRC infractor si el segmento completa >= h_eff tokens."""
++    voc = Vocab(["sint"])
++    p_mem10 = {
++        "id": "mem10#0",
++        "tpq": 12,
++        "tempo": 120.0,
++        "compases": [0, 48],
++        "notas": [
++            (0, 6, 60, 0), (6, 6, 62, 0), (12, 12, 64, 0), (24, 12, 65, 0), (36, 12, 67, 0),
++            (48, 6, 69, 0), (54, 6, 71, 0), (60, 12, 73, 0), (72, 12, 74, 0), (84, 12, 76, 0),
++        ],
++    }
++    idx10 = construir_indice([p_mem10], k_gram=4)
++    veto10 = veto_gim_smc(idx10, voc, h=8)
++    dec10 = Decodificador(voc, eco=True, relativo=False)
++    for tok in [
++        "<bos>", "STY_sint", "KEY_0_major", "TEMPO_8",
++        "BAR", "BL_48", "PART_0",
++        "POS_0", "PITCH_63", "DUR_2",
++        "POS_6", "PITCH_65", "DUR_2",
++        "POS_12", "PITCH_67", "DUR_3",
++        "POS_24", "PITCH_68", "DUR_3",
++        "POS_36", "PITCH_70", "DUR_3",
++        "BAR", "PART_0", "ECO", "DIST_1", "FROM_0",
++    ]:
++        dec10.paso(voc[tok])
++    assert dec10.fase == "eco_tr"
++    # 5 eventos previos (< h_eff - 1 = 7); TRC_9 produce 10 notas (+3 st de p_mem10) -> 9 tokens invariantes (>= 8)
++    cand = [voc["TRC_9"], voc["TRC_0"]]
++    assert veto10(dec10, cand) == [voc["TRC_0"]]

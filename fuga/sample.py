@@ -31,7 +31,14 @@ def _leer_checkpoint(ruta: str) -> dict:
         pesos = load_file(os.path.join(carpeta, "model.safetensors") if os.path.isdir(ruta) else ruta)
         with open(os.path.join(carpeta, "config.json"), encoding="utf-8") as f:
             meta = json.load(f)
-        return {"modelo": pesos, "config": meta["config"], "estilos": meta["estilos"], "modo": meta["modo"]}
+        return {
+            "modelo": pesos,
+            "config": meta["config"],
+            "estilos": meta["estilos"],
+            "modo": meta["modo"],
+            "instrumentos": meta.get("instrumentos", meta["config"].get("extra", {}).get("instrumentos", False)),
+            "modulaciones": meta.get("modulaciones", meta["config"].get("extra", {}).get("modulaciones", False)),
+        }
     return torch.load(ruta, map_location="cpu", weights_only=False)
 
 
@@ -42,7 +49,28 @@ def cargar_modelo(ruta: str, device: str = "cpu"):
     m.load_state_dict(ck["modelo"])
     m.to(torch.device(device)).eval()
     r = ck["modo"].removesuffix("_rel")
-    return m, Vocab(ck["estilos"]), {"eco": r != "base", "fantasma": r == "fant", "relativo": ck["modo"].endswith("_rel")}
+    extra = ck.get("config", {}).get("extra") or {}
+    inst = bool(ck.get("instrumentos", extra.get("instrumentos", False)))
+    mod = bool(ck.get("modulaciones", extra.get("modulaciones", False)))
+    return m, Vocab(ck["estilos"], instrumentos=inst, modulaciones=mod), {
+        "eco": r != "base",
+        "fantasma": r == "fant",
+        "relativo": ck["modo"].endswith("_rel"),
+    }
+
+
+def _resolver_vocab(model, voc: Vocab, instrumentos: bool | None = None, modulaciones: bool | None = None) -> Vocab:
+    extra = getattr(getattr(model, "c", None), "extra", None) or {}
+    inst = voc.instrumentos if instrumentos is None else bool(instrumentos)
+    mod = voc.modulaciones if modulaciones is None else bool(modulaciones)
+    if instrumentos is None and "instrumentos" in extra:
+        inst = bool(extra["instrumentos"])
+    if modulaciones is None and "modulaciones" in extra:
+        mod = bool(extra["modulaciones"])
+    if inst == voc.instrumentos and mod == voc.modulaciones:
+        return voc
+    cand = Vocab(voc.estilos, instrumentos=inst, modulaciones=mod)
+    return cand if len(cand) == model.c.vocab else voc
 
 
 @torch.no_grad()
@@ -55,6 +83,7 @@ def generar(model, voc: Vocab, eco: bool, prefijo: list[str] | None = None, max_
 
     prefijo/prefijo_ids: tokens forzados al inicio; forzar: {fase: token} (p. ej. {'key': 'KEY_2_minor'});
     sesgo_eco: suma a los logits de ECO/ECOR (perilla de forma)."""
+    voc = _resolver_vocab(model, voc)
     g = torch.Generator().manual_seed(semilla)
     dev = next(model.parameters()).device
     dec = Decodificador(voc, eco, relativo, fantasma)
@@ -144,7 +173,8 @@ def main(argv=None):
         notas = dec.notas()
         base = os.path.join(a.out, f"muestra_{k:02d}")
         if notas:
-            a_midi(notas, base + ".mid", tempo_bpm=dec.tempo)
+            progs = dec.programas or None
+            a_midi(notas, base + ".mid", tempo_bpm=dec.tempo, programas=progs)
             if a.wav:
                 y_plano = (midi_a_audio_fluidsynth(base + ".mid", a.soundfont, reverb=False, ejecutable=a.fluidsynth)
                            if a.soundfont else a_audio(notas, tempo_bpm=dec.tempo))
@@ -153,7 +183,7 @@ def main(argv=None):
                 inicios = list(dec.inicios)
                 largos = [y - x for x, y in zip(inicios, inicios[1:], strict=False)] + [dec.bl]
                 it = interpretar(notas, inicios, largos, tempo_bpm=dec.tempo, estilo=ESTILOS[a.interpretar], semilla=k)
-                a_midi_eventos(it.eventos, f"{base}_{a.interpretar}.mid")
+                a_midi_eventos(it.eventos, f"{base}_{a.interpretar}.mid", programas=progs)
                 if a.wav:
                     y_it = (midi_a_audio_fluidsynth(f"{base}_{a.interpretar}.mid", a.soundfont, reverb=True, ejecutable=a.fluidsynth)
                             if a.soundfont else a_audio_eventos(it.eventos, semilla=k))

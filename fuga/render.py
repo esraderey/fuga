@@ -18,9 +18,19 @@ import numpy as np
 SR = 22050
 
 
+def _normalizar_programas(programas) -> dict[int, int]:
+    """Normaliza programas GM por parte (acepta dict con claves int/str o secuencia)."""
+    if not programas:
+        return {}
+    if isinstance(programas, dict):
+        return {int(k): int(v) for k, v in programas.items()}
+    return {i: int(v) for i, v in enumerate(programas)}
+
+
 def _canal(i: int, parte: int, programas) -> int:
     """Canal MIDI de la i-ésima parte: salta el 9 (percusión) salvo programa -1."""
-    if programas and programas.get(parte) == -1:
+    progs = _normalizar_programas(programas)
+    if progs.get(parte) == -1:
         return 9
     return i % 9 if i < 9 else i + 1 if i < 15 else 15
 
@@ -71,13 +81,14 @@ def a_midi(notas, ruta: str, tpq: int = 12, tempo_bpm: float = 90.0, programas=N
     meta = mido.MidiTrack()
     meta.append(mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(tempo_bpm), time=0))
     mid.tracks.append(meta)
+    progs = _normalizar_programas(programas)
     partes = sorted({p for *_, p in notas})
     for i, p in enumerate(partes):
         tr = mido.MidiTrack()
-        ch = _canal(i, p, programas)
-        prog = (programas or {}).get(p, 0)
+        ch = _canal(i, p, progs)
+        prog = progs.get(p, 0)
         if ch != 9:
-            tr.append(mido.Message("program_change", program=max(0, prog), channel=ch, time=0))
+            tr.append(mido.Message("program_change", program=min(127, max(0, prog)), channel=ch, time=0))
         _escribir_pista(tr, [[on * esc, (on + max(1, dur)) * esc - 1, int(pitch), 80]
                              for on, dur, pitch, pp in notas if pp == p], ch)
         mid.tracks.append(tr)
@@ -93,14 +104,15 @@ def a_midi_eventos(eventos, ruta: str, tpq: int = 960, tempo_bpm: float = 120.0,
     meta = mido.MidiTrack()
     meta.append(mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(tempo_bpm), time=0))
     mid.tracks.append(meta)
+    progs = _normalizar_programas(programas)
     k = tpq * tempo_bpm / 60.0                      # ticks por segundo
     partes = sorted({e[4] for e in eventos})
     for i, p in enumerate(partes):
         tr = mido.MidiTrack()
-        ch = _canal(i, p, programas)
-        prog = (programas or {}).get(p, 0)
+        ch = _canal(i, p, progs)
+        prog = progs.get(p, 0)
         if ch != 9:
-            tr.append(mido.Message("program_change", program=max(0, prog), channel=ch, time=0))
+            tr.append(mido.Message("program_change", program=min(127, max(0, prog)), channel=ch, time=0))
         notas = []
         for t0, dur, pitch, vel, pp in eventos:
             if pp == p:

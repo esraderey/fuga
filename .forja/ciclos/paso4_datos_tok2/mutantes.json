@@ -1,0 +1,86 @@
+{
+  "argv": [
+    "--repo",
+    "d:\\fuga",
+    "--cmd",
+    "python -m pytest -p no:dash -q tests/test_paso4.py",
+    "--espec",
+    "d:\\fuga\\.forja\\espec_mutantes.json",
+    "--incluir",
+    "fuga",
+    "--incluir",
+    "scripts",
+    "--incluir",
+    "tests"
+  ],
+  "comando": "python -m pytest -p no:dash -q tests/test_paso4.py",
+  "cwd": "D:\\fuga",
+  "espec": "d:\\fuga\\.forja\\espec_mutantes.json",
+  "huella_arbol": "9ad572df20e2efc8bf87",
+  "muerto": 6,
+  "mutantes": [
+    {
+      "archivo": "fuga/data.py",
+      "buscar": "clave = str(pieza[\"cluster_id\"]) if pieza.get(\"cluster_id\") else pieza[\"id\"].split(\"#\")[0]",
+      "cola_salida": "      torch._dynamo.config.suppress_errors = True\n  ); usando modo eager\n    model_exec, info_compile = (preparar_compile(model, dev, bf16) if a.compile\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nFAILED tests/test_paso4.py::test_extraer_pdmx_musicxml_mxl_midi_licencias_y_clusters\n1 failed, 7 passed, 1 warning in 18.58s",
+      "duracion_s": 22.16,
+      "estado": "muerto",
+      "nombre": "data_ignorar_cluster_id",
+      "reemplazar": "clave = pieza[\"id\"].split(\"#\")[0]"
+    },
+    {
+      "archivo": "fuga/data.py",
+      "buscar": "topes = sorted({min(int(b), int(ctx)) if ctx is not None else int(b) for b in cubetas if int(b) > 0})",
+      "cola_salida": ">       assert largo_cubeta(270, CUBETAS_DEFECTO, ctx=300) == 300\nE       assert 512 == 300\nE        +  where 512 = largo_cubeta(270, (128, 256, 512, 1024, 2048, 4096), ctx=300)\n\ntests\\test_paso4.py:408: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_paso4.py::test_colar_cubetas_exactitud_tope_ctx_y_compile_fallback\n1 failed, 7 passed in 9.36s",
+      "duracion_s": 11.99,
+      "estado": "muerto",
+      "nombre": "data_cubeta_sin_tope_ctx",
+      "reemplazar": "topes = sorted({int(b) for b in cubetas if int(b) > 0})"
+    },
+    {
+      "archivo": "fuga/tokenizer.py",
+      "buscar": "desp_b = self.desps[b] if b < len(self.desps) else self.desp",
+      "cola_salida": "      torch._dynamo.config.suppress_errors = True\n  ); usando modo eager\n    model_exec, info_compile = (preparar_compile(model, dev, bf16) if a.compile\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nFAILED tests/test_paso4.py::test_tokenizador_v2_modulaciones_seccionales_eco_y_relativo\n1 failed, 7 passed, 1 warning in 20.33s",
+      "duracion_s": 23.72,
+      "estado": "muerto",
+      "nombre": "tok_ignorar_desps_por_compas",
+      "reemplazar": "desp_b = self.desp"
+    },
+    {
+      "archivo": "fuga/tokenizer.py",
+      "buscar": "self.programas[self.p] = int(s[5:])",
+      "cola_salida": "  ); usando modo eager\n    model_exec, info_compile = (preparar_compile(model, dev, bf16) if a.compile\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nFAILED tests/test_paso4.py::test_tokenizador_v2_instrumentos_ida_y_vuelta_y_midi\nFAILED tests/test_paso4.py::test_tokenizador_v2_modulaciones_seccionales_eco_y_relativo\n2 failed, 6 passed, 1 warning in 18.57s",
+      "duracion_s": 21.95,
+      "estado": "muerto",
+      "nombre": "tok_ignorar_prog_en_decodificador",
+      "reemplazar": "self.programas[self.p] = 0"
+    },
+    {
+      "archivo": "fuga/gim.py",
+      "buscar": "if df <= df_max and (_hash_goldfish(kappa, sal) % k) == 0:",
+      "cola_salida": "      torch._dynamo.config.suppress_errors = True\n  ); usando modo eager\n    model_exec, info_compile = (preparar_compile(model, dev, bf16) if a.compile\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nFAILED tests/test_paso4.py::test_goldfish_invariante_df_cluster_primera_aparicion_y_train\n1 failed, 7 passed, 1 warning in 17.95s",
+      "duracion_s": 21.33,
+      "estado": "muerto",
+      "nombre": "gim_goldfish_ignorar_df_max",
+      "reemplazar": "if (_hash_goldfish(kappa, sal) % k) == 0:"
+    },
+    {
+      "archivo": "fuga/gim.py",
+      "buscar": "if len(eventos_base) + len(fuente) < h_eff + 1:",
+      "cola_salida": "      torch._dynamo.config.suppress_errors = True\n  ); usando modo eager\n    model_exec, info_compile = (preparar_compile(model, dev, bf16) if a.compile\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nFAILED tests/test_paso4.py::test_veto_gim_smc_eco_tr_prefijo_corto - assert [...\n1 failed, 7 passed, 1 warning in 18.76s",
+      "duracion_s": 22.13,
+      "estado": "muerto",
+      "nombre": "gim_veto_corte_temprano_eco_tr",
+      "reemplazar": "if len(eventos_base) < h_eff - 1:"
+    }
+  ],
+  "no_aplica": 0,
+  "registrado_utc": "2026-12-13T22:31:56Z",
+  "resultado": "medido",
+  "schema_version": 1,
+  "tasa_muerte": 1.0,
+  "timeout": 0,
+  "total": 6,
+  "vivo": 0,
+  "vivos_sin_justificar": []
+}

@@ -1,0 +1,92 @@
+{
+  "dimensiones": [
+    {
+      "dimension": "correccion",
+      "evidencia": "Implementación completa de los 4 bloques de Paso 4 verificada en disco y diff: scripts/extraer_pdmx.py (stdlib+mido, licencias CC0/PD, GM y modulaciones), fuga/tokenizer.py+sample.py+smc.py+interprete.py+render.py (Vocab v2 opt-in e ida y vuelta 192/192), fuga/data.py+train.py+gim.py (cubetas 128..4096 acotadas a ctx, --compile con fallback limpio, Goldfish invariante y corrección eco_tr en veto_gim_smc), y artefactos ensayo/* + README.md coherentes con paso4_resultados.json.",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "regresiones",
+      "evidencia": "Vocab(estilos) por defecto conserva los 723 tokens v0.2 bit a bit; tests/test_*.py previos intactos (solo se añadió tests/test_paso4.py); pytest rápido (97 passed) y test_cadena_final.py (5 passed) en verde.",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "errores",
+      "evidencia": "Manejo robusto de fallos en torch.compile (preparar_compile restaura RNG/train y cae a eager_fallback) y de errores de parseo en ingerir_fuentes; dos bordes menores no bloqueantes en fuga/train.py:172-182 (reutilización de --cache si cambian flags v2/goldfish) y scripts/extraer_pdmx.py:479-506 (program_change canal 0 en pista separada de notas).",
+      "juicio": "hallazgos"
+    },
+    {
+      "dimension": "seguridad",
+      "evidencia": "es_licencia_permisiva en scripts/extraer_pdmx.py:111-120 exige coincidencia explícita CC0/Public Domain/PD y rechaza NC/ND/vacías y filas con license_conflict; sin uso de shell/red ni dependencias nuevas fuera de stdlib+mido.",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "concurrencia",
+      "evidencia": "Ingestión, tokenización y entrenamiento/muestreo operan de forma secuencial en un único proceso sin estado mutable compartido entre hilos.",
+      "juicio": "no_aplica"
+    },
+    {
+      "dimension": "eficiencia",
+      "evidencia": "colar con cubetas reduce el padding en 67.22 % y acelera 3.21x el throughput en RTX 4060 con diferencia <= 6.01e-7 en pérdida; ataques_goldfish_pieza se precalcula una vez por pieza fuera del bucle de transposiciones. Nota: torch.compile activo con inductor no pudo medirse en Windows por falta de cl/Triton (cae a eager_fallback).",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "mantenibilidad",
+      "evidencia": "Separación limpia de helpers (_componentes_duplicados, etiquetar_clusters, marcos_de, programas_de, largo_cubeta, preparar_compile); compileall y ruff (E,F,W,B) pasan con 0 avisos y sin # noqa ni # type: ignore.",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "oraculo",
+      "evidencia": "tests/test_paso4.py añade 87 asserts efectivos (0 eliminados, 0 skips), mata 6/6 mutantes (mutantes.json tasa_muerte=1.0) y cubre gramática negativa, checkpoints históricos, licencias/deduplicación, cubetas, fallback de compile, Goldfish y el corte temprano eco_tr.",
+      "juicio": "ok"
+    }
+  ],
+  "hallazgos": [
+    {
+      "descripcion": "Mejora opcional: si se reutiliza una ruta --cache existente con distintos valores de --instrumentos, --modulaciones o --goldfish_k, se cargan las secuencias cacheadas sin validar compatibilidad contra meta_c['goldfish_k'] ni contra cachés legacy de 3 elementos.",
+      "evidencia": "fuga/train.py:172-182",
+      "severidad": "menor"
+    },
+    {
+      "descripcion": "Mejora opcional: en cargar_midi, los mensajes program_change sobre canal 0 se indexan por track_idx (1, t_idx); en archivos MIDI Tipo 1 donde una pista de cabecera (track 0) emite program_change para canal 0 y las notas están en otra pista, la parte asumirá programa 0 por defecto.",
+      "evidencia": "scripts/extraer_pdmx.py:479-506",
+      "severidad": "menor"
+    },
+    {
+      "descripcion": "Mejora opcional: preparar_compile usa dynamic=False mientras lotes() empaqueta lotes de tamaño B variable según tokens_por_lote, lo que en entornos con Inductor activo puede inducir recompilaciones por cada combinación (B, L) hasta el límite de caché de Dynamo.",
+      "evidencia": "fuga/train.py:67",
+      "severidad": "menor"
+    }
+  ],
+  "huella_revisada": "9ad572df20e2efc8bf87",
+  "independencia": "contextual",
+  "objecion_mas_fuerte": {
+    "descripcion": "El criterio pre-registrado KP3 resultó NO PASA en modo='eco' (sin_defensa no alcanzó memorización sobre el umbral de control en transposiciones no vistas: lambda_media=4, der_h8=0.125) y la evidencia positiva de Goldfish proviene de la corrida post_hoc en eco_rel; además, en Windows sin cl/Triton no se ejercitó el backend inductor activo de --compile.",
+    "valoracion": "No bloquea la aprobación del código: el informe y paso4_resultados.json reportan con honestidad científica KP3 como NO PASA bajo el pre-registro inmutable y etiquetan eco_rel como post_hoc=true, mientras la implementación de Goldfish invariante y el fallback limpio de --compile (incluyendo ausencia de _orig_mod.) están verificados directamente por tests deterministas en tests/test_paso4.py."
+  },
+  "ronda": 1,
+  "schema_version": 1,
+  "veredicto": "aprobar",
+  "verificaciones_ejecutadas": [
+    {
+      "comando": "python -m compileall -q fuga scripts tests",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m ruff check --select E,F,W,B --ignore E501 fuga tests scripts",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q tests/test_paso4.py",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q --ignore=tests/test_cadena_final.py",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q tests/test_cadena_final.py",
+      "resultado": "pass"
+    }
+  ]
+}

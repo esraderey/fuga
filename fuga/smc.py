@@ -31,7 +31,7 @@ from .render import (
     a_wav,
     midi_a_audio_fluidsynth,
 )
-from .sample import cargar_modelo
+from .sample import _resolver_vocab, cargar_modelo
 from .tokenizer import MAX_DIST, Decodificador, Vocab
 
 
@@ -68,6 +68,9 @@ def _clonar_dec(d: Decodificador) -> Decodificador:
     c.cola = list(d.cola)
     c.tras_cola = d.tras_cola
     c.desp = d.desp
+    c.desps = list(d.desps)
+    c.marcos = list(d.marcos)
+    c.programas = dict(d.programas)
     c.tonica_abs = d.tonica_abs
     c.fase = d.fase
     c.tonica = d.tonica
@@ -179,7 +182,7 @@ def permitidos_smc(
     if fuentes and dec.eco:
         partes_fuente = _partes_en(dec, fuentes)
         f = dec.fase
-        if f in ("post_bar", "post_bl") and not tiene_notas and partes_fuente:
+        if f in ("post_bar", "post_bl", "post_key") and not tiene_notas and partes_fuente:
             primera = partes_fuente[0]
             filt = [i for i in cand if not v.itos[i].startswith("PART_") or int(v.itos[i][5:]) == primera]
             if filt:
@@ -196,18 +199,17 @@ def permitidos_smc(
                 filt = [i for i in cand if not v.itos[i].startswith("PART_")]
                 if filt:
                     cand = filt
-        elif f == "part" and dec.p in partes_fuente:
+        elif f in ("part", "part_prog") and dec.p in partes_fuente:
+            progs_cand = [i for i in cand if v.itos[i].startswith("PROG_")] if f == "part_prog" else []
             if not ran["variada"]:
                 if v["ECO"] in cand:
-                    cand = [v["ECO"]]
+                    objetivo = [v["ECO"]]
                 else:
-                    filt = [x for x in (v["ECO"], v["ECOR"]) if x in cand]
-                    if filt:
-                        cand = filt
+                    objetivo = [x for x in (v["ECO"], v["ECOR"]) if x in cand]
             else:
-                filt = [x for x in (v["ECOR"], v["ECO"]) if x in cand]
-                if filt:
-                    cand = filt
+                objetivo = [x for x in (v["ECOR"], v["ECO"]) if x in cand]
+            if objetivo:
+                cand = progs_cand + objetivo
         elif f == "eco_dist":
             fuentes_p = [bp for bp in fuentes if dec.segs[bp].get(dec.p)] or fuentes
             dists = {v[f"DIST_{b - bp}"] for bp in fuentes_p}
@@ -235,7 +237,7 @@ def permitidos_smc(
             filt = [i for i in cand if i not in prohib]
             if filt:
                 cand = filt
-        elif f == "part" and dec.eco and v["ECO"] in cand:
+        elif f in ("part", "part_prog") and dec.eco and v["ECO"] in cand:
             hay_misma = any(
                 (d == 0 and any(q < dec.p for q in dec.segs[b] if dec.segs[b][q]))
                 or (d > 0 and (b - d) not in otras and any(dec.segs[b - d].values()))
@@ -401,10 +403,13 @@ def generar_smc(
     semilla: int = 0,
     relativo: bool = False,
     fantasma: bool = False,
+    instrumentos: bool | None = None,
+    modulaciones: bool | None = None,
 ) -> ResultadoSMC:
     """Genera una pieza con N partículas sincronizadas por compás y control formal."""
     if particulas < 1:
         raise ValueError(f"particulas debe ser >= 1 (llegó {particulas})")
+    voc = _resolver_vocab(model, voc, instrumentos=instrumentos, modulaciones=modulaciones)
     ranuras = expandir_plan(plan, compases_seccion) if plan.strip() else []
     total_compases = len(ranuras) if ranuras else max_compases
     hay_restr_compas = bool(ranuras) or restriccion is not None
@@ -639,7 +644,8 @@ def main(argv=None):
         notas = dec.notas()
         base = os.path.join(a.out, f"muestra_{k:02d}")
         if notas:
-            a_midi(notas, base + ".mid", tempo_bpm=dec.tempo)
+            progs = dec.programas or None
+            a_midi(notas, base + ".mid", tempo_bpm=dec.tempo, programas=progs)
             if a.wav:
                 y_plano = (
                     midi_a_audio_fluidsynth(base + ".mid", a.soundfont, reverb=False, ejecutable=a.fluidsynth)
@@ -650,7 +656,7 @@ def main(argv=None):
                 inicios = list(dec.inicios)
                 largos = [y - x for x, y in zip(inicios, inicios[1:], strict=False)] + [dec.bl]
                 it = interpretar(notas, inicios, largos, tempo_bpm=dec.tempo, estilo=ESTILOS[a.interpretar], semilla=k)
-                a_midi_eventos(it.eventos, f"{base}_{a.interpretar}.mid")
+                a_midi_eventos(it.eventos, f"{base}_{a.interpretar}.mid", programas=progs)
                 if a.wav:
                     y_it = (
                         midi_a_audio_fluidsynth(f"{base}_{a.interpretar}.mid", a.soundfont, reverb=True, ejecutable=a.fluidsynth)

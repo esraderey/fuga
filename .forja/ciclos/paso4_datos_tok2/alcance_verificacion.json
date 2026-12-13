@@ -1,0 +1,49 @@
+{
+  "archivos": {
+    "README.md": "propio_en_alcance",
+    "ensayo/paso4_informe.md": "propio_en_alcance",
+    "ensayo/paso4_resultados.json": "propio_en_alcance",
+    "ensayo/prerregistro_paso4.md": "propio_en_alcance",
+    "fuga/data.py": "propio_en_alcance",
+    "fuga/gim.py": "propio_en_alcance",
+    "fuga/interprete.py": "propio_en_alcance",
+    "fuga/render.py": "propio_en_alcance",
+    "fuga/sample.py": "propio_en_alcance",
+    "fuga/smc.py": "propio_en_alcance",
+    "fuga/tokenizer.py": "propio_en_alcance",
+    "fuga/train.py": "propio_en_alcance",
+    "scripts/ensayo_paso4.py": "propio_en_alcance",
+    "scripts/extraer_pdmx.py": "propio_en_alcance",
+    "tests/test_paso4.py": "propio_en_alcance"
+  },
+  "argv": [
+    "verificar",
+    "--repo",
+    "d:\\fuga"
+  ],
+  "cambios_propios": [
+    "README.md",
+    "ensayo/paso4_informe.md",
+    "ensayo/paso4_resultados.json",
+    "ensayo/prerregistro_paso4.md",
+    "fuga/data.py",
+    "fuga/gim.py",
+    "fuga/interprete.py",
+    "fuga/render.py",
+    "fuga/sample.py",
+    "fuga/smc.py",
+    "fuga/tokenizer.py",
+    "fuga/train.py",
+    "scripts/ensayo_paso4.py",
+    "scripts/extraer_pdmx.py",
+    "tests/test_paso4.py"
+  ],
+  "cwd": "D:\\fuga",
+  "declarados_sin_cambio": [],
+  "enmiendas": [],
+  "hallazgos": [],
+  "huella_arbol": "9ad572df20e2efc8bf87",
+  "no_declarados": [],
+  "schema_version": 2,
+  "violaciones": 0
+}
