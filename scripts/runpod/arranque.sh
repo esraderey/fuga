@@ -120,6 +120,7 @@ PY
 fi
 
 if [ "$PLAN" = "final_v2" ]; then
+  export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
   "$PY" -m pytest -q -x --ignore=tests/test_cadena_final.py
   mkdir -p "$RAIZ_RUN"
   hito "preparando corpus_v2 (corpus_pd + PDMX Zenodo CC0/PD deduplicado)"
@@ -147,6 +148,11 @@ PY
         --presupuesto_min "$((MAX_HORAS * 60 - 25))")
   if [ -n "$REPO_HF" ]; then ARGS+=(--subir "$REPO_HF"); fi
   if [ "$APAGAR" = "1" ]; then ARGS+=(--apagar); fi
+  VRAM_MB="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -n1 | tr -d ' \r\n' || echo 0)"
+  if [ "${VRAM_MB:-0}" -lt 36000 ]; then
+    hito "VRAM=${VRAM_MB}MiB (<36000MiB): activando --ckpt_activaciones"
+    ARGS+=(--ckpt_activaciones)
+  fi
   nohup "$PY" scripts/cadena_final.py "${ARGS[@]}" > "$RAIZ_RUN.salida.log" 2>&1 &
   echo "$!" > "$RAIZ_RUN.pid"
   sleep 3
