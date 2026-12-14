@@ -496,7 +496,8 @@ def _ejecutar(a) -> int:
         ruta_lat = est.get("ruta_latido", RUTA_LATIDO)
         cada = a.cada_s or (25 if est.get("plan") == "ensayo_paso5" else 120)
         r = vigilar(cli, est["id"], est.get("creado", time.time()), est.get("max_horas", a.max_horas),
-                    cada_s=cada, leer=lambda: leer_latido(ruta=ruta_lat), ver_registros=lambda: cli.registros(est["id"]))
+                    cada_s=cada, leer=lambda: leer_latido(ruta=ruta_lat),
+                    decir=lambda *x: print(*x, flush=True), ver_registros=lambda: cli.registros(est["id"]))
         print("RESULTADO DE LA VIGILANCIA:", r)
         return 0 if r == "ok" else 1
     if a.accion == "detener":

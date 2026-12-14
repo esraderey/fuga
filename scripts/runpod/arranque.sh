@@ -141,7 +141,7 @@ PY
   subir_log
   ARGS=(--plan final --raiz "$RAIZ_RUN" --device cuda --datos data/corpus_v2.jsonl
         --cache cache/eco_rel_v2_1024.pkl --cache_test cache/test_eco_rel_v2_1024.pkl
-        --nombre "FUGA-S v2 eco_rel" --instrumentos --modulaciones --compile
+        --nombre "FUGA-S v2 eco_rel" --instrumentos --modulaciones
         --goldfish_k 4 --goldfish_df_max 3 --goldfish_modo invariante --exigir_compuerta
         --precio_hora "$PRECIO" --registro_hf esraderey/fuga-datos
         --presupuesto_min "$((MAX_HORAS * 60 - 25))")
