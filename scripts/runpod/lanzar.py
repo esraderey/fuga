@@ -48,6 +48,7 @@ ARCHIVO_CLAVE = os.path.join(os.path.expanduser("~"), ".runpod", "fuga_api_key")
 ESTADO = os.path.join(RAIZ, "runs", "runpod_pod.json")
 REGISTRO_HF = "esraderey/fuga-datos"
 RUTA_LATIDO = "corridas/final_h100"
+RUTA_LATIDO_V2 = "corridas/final_v2"
 RUTA_LATIDO_PASO5 = "corridas/ensayo_paso5"
 FIN_OK, FIN_MAL = "CADENA FINAL TERMINADA", "CADENA FINAL FALLÓ"
 FIN_PASO5_OK, FIN_PASO5_MAL = "ENSAYO PASO 5 TERMINADO", "ENSAYO PASO 5 FALLÓ"
@@ -373,7 +374,7 @@ def vigilar(cli: Cliente, pid: str, creado: float, max_horas: float, cada_s: int
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Pod de RunPod del entrenamiento final de FUGA")
     ap.add_argument("accion", choices=["clave", "simulacro", "crear", "vigilar", "registros", "estado", "detener", "eliminar"])
-    ap.add_argument("--plan", choices=["final", "completo", "ensayo_paso5"], default="final")
+    ap.add_argument("--plan", choices=["final", "completo", "final_v2", "ensayo_paso5"], default="final")
     ap.add_argument("--repo_hf", default="esraderey/fuga-s-eco-rel")
     ap.add_argument("--gpu", choices=sorted(FAMILIAS), default="h100", help="familia de GPU a alquilar")
     ap.add_argument("--precio_max", type=float, default=3.0, help="USD por hora que no se debe superar")
@@ -414,7 +415,7 @@ def _ejecutar(a) -> int:
         print("falta la API key de RunPod: ejecuta `python scripts/runpod/lanzar.py clave` en tu terminal", file=sys.stderr)
         return 2
     cli = Cliente(clave)
-    a.max_horas = a.max_horas or (1 if a.plan == "ensayo_paso5" else TOPE_HORAS[a.gpu])
+    a.max_horas = a.max_horas or (1 if a.plan == "ensayo_paso5" else 4 if a.plan == "final_v2" else TOPE_HORAS[a.gpu])
     if a.accion in ("simulacro", "crear"):
         if bool(a.bundle_hf) != bool(a.bundle_sha256):
             raise RuntimeError("--bundle_hf y --bundle_sha256 deben usarse juntos")
@@ -438,7 +439,7 @@ def _ejecutar(a) -> int:
         precio = oferta["precio_peor"]
         print(f"se probaría, en este orden: {oferta['gpus']} en {oferta['nube']}")
         print(f"imagen {IMAGEN} | CUDA del host >= {CUDA_MIN} | volumen 40 GB en /workspace | commit {commit[:10]} | plan {a.plan}")
-        h0, h1 = (0.08, 0.20) if a.plan == "ensayo_paso5" else HORAS_ESTIMADAS[a.gpu]
+        h0, h1 = (0.08, 0.20) if a.plan == "ensayo_paso5" else (1.8, 2.8) if a.plan == "final_v2" else HORAS_ESTIMADAS[a.gpu]
         print(f"precio: hasta {precio:.2f} USD/h | estimado {h0:.1f} a {h1:.1f} h = {h0 * oferta['precio']:.2f} a {h1 * precio:.2f} USD | "
               f"tope {a.max_horas} h = {a.max_horas * precio:.2f} USD como máximo")
         secretos = cli.secretos()
@@ -471,7 +472,7 @@ def _ejecutar(a) -> int:
             cli.eliminar(pod["id"])
             print(f"el pod salía a {coste:.2f} USD/h, por encima del tope; eliminado")
             return 3
-        ruta_lat = RUTA_LATIDO_PASO5 if a.plan == "ensayo_paso5" else RUTA_LATIDO
+        ruta_lat = RUTA_LATIDO_PASO5 if a.plan == "ensayo_paso5" else RUTA_LATIDO_V2 if a.plan == "final_v2" else RUTA_LATIDO
         os.makedirs(os.path.dirname(ESTADO), exist_ok=True)
         with open(ESTADO, "w", encoding="utf-8") as f:
             json.dump({"id": pod["id"], "creado": time.time(), "creado_local": time.strftime("%Y-%m-%d %H:%M:%S"),

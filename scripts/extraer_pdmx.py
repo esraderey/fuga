@@ -15,6 +15,7 @@ import argparse
 import bisect
 import csv
 import importlib
+import io
 import json
 import os
 import re
@@ -105,7 +106,7 @@ _GM_KEYWORDS: tuple[tuple[str, int], ...] = (
 
 _RE_TOKENS_NEG = re.compile(r"\b(nc|nd|noncommercial|non-commercial|noderiv|no-deriv|noderivatives|all\s+rights\s+reserved)\b")
 _RE_PERMISIVO = re.compile(
-    r"(cc\s*-?\s*0|public\s*-?\s*domain|publicdomain|creativecommons\.org/publicdomain/(zero|mark)|\bpdm?\b|\bpd-us\b|dominio\s+p[uú]blico)"
+    r"(cc\s*-?\s*(?:0|zero)|public\s*-?\s*domain|publicdomain|creativecommons\.org/publicdomain/(zero|mark)|\bpdm?\b|\bpd-us\b|dominio\s+p[uú]blico)"
 )
 
 
@@ -418,31 +419,35 @@ def parsear_musicxml_bytes(datos: bytes, pieza_id: str, fuente: str = "pdmx") ->
     return res
 
 
+def cargar_mxl_bytes(raw_bytes: bytes, pieza_id: str, fuente: str = "pdmx") -> dict | None:
+    """Lee un archivo `.mxl` comprimido desde bytes en memoria y lo convierte a diccionario FUGA."""
+    with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+        candidato = None
+        if "META-INF/container.xml" in zf.namelist():
+            cont = ET.fromstring(zf.read("META-INF/container.xml"))
+            for rf in cont.iter():
+                if _tag(rf) == "rootfile" and "full-path" in rf.attrib:
+                    candidato = rf.attrib["full-path"]
+                    break
+        if not candidato or candidato not in zf.namelist():
+            xmls = [
+                n for n in sorted(zf.namelist())
+                if n.lower().endswith((".xml", ".musicxml")) and not n.upper().startswith("META-INF/")
+            ]
+            if not xmls:
+                raise ValueError(f"MXL sin archivo MusicXML interno: {pieza_id}")
+            candidato = xmls[0]
+        datos = zf.read(candidato)
+    return parsear_musicxml_bytes(datos, pieza_id=pieza_id, fuente=fuente)
+
+
 def cargar_musicxml(ruta: str | Path, pieza_id: str | None = None, fuente: str = "pdmx") -> dict | None:
     """Carga `.xml`, `.musicxml` o `.mxl` comprimido como diccionario FUGA a TPQ=12."""
     path = Path(ruta)
     pid = pieza_id or path.stem
     if path.suffix.lower() == ".mxl":
-        with zipfile.ZipFile(path, "r") as zf:
-            candidato = None
-            if "META-INF/container.xml" in zf.namelist():
-                cont = ET.fromstring(zf.read("META-INF/container.xml"))
-                for rf in cont.iter():
-                    if _tag(rf) == "rootfile" and "full-path" in rf.attrib:
-                        candidato = rf.attrib["full-path"]
-                        break
-            if not candidato or candidato not in zf.namelist():
-                xmls = [
-                    n for n in sorted(zf.namelist())
-                    if n.lower().endswith((".xml", ".musicxml")) and not n.upper().startswith("META-INF/")
-                ]
-                if not xmls:
-                    raise ValueError(f"MXL sin archivo MusicXML interno: {path}")
-                candidato = xmls[0]
-            datos = zf.read(candidato)
-    else:
-        datos = path.read_bytes()
-    return parsear_musicxml_bytes(datos, pieza_id=pid, fuente=fuente)
+        return cargar_mxl_bytes(path.read_bytes(), pieza_id=pid, fuente=fuente)
+    return parsear_musicxml_bytes(path.read_bytes(), pieza_id=pid, fuente=fuente)
 
 
 def cargar_midi(ruta: str | Path, pieza_id: str | None = None, fuente: str = "pdmx") -> dict | None:
@@ -586,21 +591,27 @@ def _leer_catalogo(ruta: Path) -> dict[str, dict]:
         with open(ruta, encoding="utf-8", newline="") as f:
             filas = list(csv.DictReader(f))
     for fila in filas:
-        ruta_val = next(
-            (fila[k] for k in ("ruta", "path", "file", "filename", "mxl", "xml", "musicxml", "midi", "mid") if fila.get(k)),
-            "",
-        )
-        lic = next(
+        rutas_val = [
+            fila[k]
+            for k in ("ruta", "mxl", "xml", "musicxml", "mid", "midi", "path", "file", "filename")
+            if fila.get(k)
+        ]
+        lic_base = next(
             (fila[k] for k in ("licencia", "license", "licence", "rights", "copyright") if k in fila),
             "",
         )
+        lic_url = str(fila.get("license_url") or "").strip()
+        lic = f"{lic_base or ''} {lic_url}".strip()
         conflicto = str(fila.get("license_conflict", "")).strip().lower() in ("1", "true", "yes")
+        if "subset:no_license_conflict" in fila and str(fila.get("subset:no_license_conflict", "")).strip():
+            if str(fila.get("subset:no_license_conflict")).strip().lower() not in ("1", "true", "yes"):
+                conflicto = True
         info = {
-            "licencia": "" if conflicto else str(lic or "").strip(),
+            "licencia": "" if conflicto else lic,
             "fuente": str(fila.get("fuente") or fila.get("source") or "").strip(),
             "id": str(fila.get("id") or "").strip(),
         }
-        if ruta_val:
+        for ruta_val in rutas_val:
             norm = Path(ruta_val).as_posix().lstrip("./")
             idx[norm] = info
             idx[Path(norm).name] = info

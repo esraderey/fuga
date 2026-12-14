@@ -251,12 +251,13 @@ def main(argv=None) -> int:
         # 1. sonda
         ruta_sonda = os.path.join(raiz, "sonda.json")
         if not os.path.exists(ruta_sonda):
-            n_sonda = 20 if a.prueba else 100
+            n_sonda = 20 if a.prueba else (150 if a.compile else 100)
             d_sonda = os.path.join(raiz, "sonda")
             paso("sonda", entrenar(d_sonda, n_sonda, 0, 0, False))
             lg = _leer(os.path.join(d_sonda, "log.json"))
             cv = lg["curva"]
-            s_paso = (cv[-1]["t"] - cv[0]["t"]) / (cv[-1]["paso"] - cv[0]["paso"]) if len(cv) >= 2 else \
+            c0 = cv[len(cv) // 2] if len(cv) >= 4 else (cv[0] if cv else None)
+            s_paso = (cv[-1]["t"] - c0["t"]) / (cv[-1]["paso"] - c0["paso"]) if (c0 and cv[-1]["paso"] > c0["paso"]) else \
                 max(lg["final"]["segundos"], 1) / n_sonda
             pr = proyectar(s_paso, sum(p for _, p, _ in corridas), math.ceil(a.pasos_completo / max(1, a.guardar_cada)),
                            precio_hora=a.precio_hora)
@@ -383,7 +384,8 @@ def main(argv=None) -> int:
             f.write("\n".join(resumen) + "\n")
         d_reg = os.path.join(hf_dir, "corrida")
         os.makedirs(d_reg, exist_ok=True)
-        for patron in ("cadena.log", "RESUMEN.md", "sonda.json", "seleccion.json", "analisis_muestras.json", "*/log.json",
+        for patron in ("cadena.log", "RESUMEN.md", "sonda.json", "seleccion.json", "analisis_muestras.json",
+                       "corpus_v2_stats.json", "resumen_eu_ai_act.json", "*/log.json",
                        "completo/zspace_verificacion.json", "completo/zspace_listado.txt", "completo/zspace/versiones.json"):
             for src in glob.glob(os.path.join(raiz, patron)):
                 rel = os.path.relpath(src, raiz)

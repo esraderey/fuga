@@ -64,7 +64,10 @@ def preparar_compile(model, dev: torch.device, bf16: bool):
     cuda_rng = torch.cuda.get_rng_state(dev) if dev.type == "cuda" else None
     era_train = model.training
     try:
-        compilado = torch.compile(model, dynamic=False)
+        if hasattr(torch, "_dynamo") and hasattr(torch._dynamo, "config"):
+            cur_lim = int(getattr(torch._dynamo.config, "cache_size_limit", 8))
+            torch._dynamo.config.cache_size_limit = max(cur_lim, 64)
+        compilado = torch.compile(model, dynamic=True)
         model.eval()
         ids_p = torch.zeros((1, min(16, model.c.ctx)), dtype=torch.long, device=dev)
         pos_p = torch.zeros((1, 2, ids_p.shape[1]), dtype=torch.long, device=dev)
