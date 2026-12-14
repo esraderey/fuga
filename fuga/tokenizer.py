@@ -394,6 +394,7 @@ class Decodificador:
         self.desps: list[int] = []
         self.marcos: list[tuple[int, str]] = []
         self.programas: dict[int, int] = {}
+        self.estilo: str = ""
         self.tonica_abs = 0
         self.fase = "bos"
         self.tonica, self.modo, self.tempo = 0, "major", 90.0
@@ -515,6 +516,7 @@ class Decodificador:
         elif f == "bos":
             self.fase = "sty"
         elif f == "sty":
+            self.estilo = s[4:]
             self.fase = "key"
         elif f == "key":
             _, k, m = s.split("_")

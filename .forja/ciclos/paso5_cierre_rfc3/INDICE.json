@@ -1,0 +1,32 @@
+{
+  "archivado_utc": "2026-12-14T16:39:09Z",
+  "archivos": {
+    "alcance.json": "446604e4b42464a1df484c82a3a4799cb8003447bc8f576f12f61f0645813d7d",
+    "alcance_verificacion.json": "964454295b156ed00c10e999672055904f8a485116bb9a933e724c4662b89232",
+    "cambio.patch": "d2b3f42bc1b5e318878cf70db4519b27527aff5b520bdfd1cd54126b4e3de986",
+    "cierre.json": "54c92e8dbcdb3fe4babea16445bb9f5695fa4abbd20d334e441e1f111cfbb515",
+    "congelado.json": "30b725772c521a3a725d1624c4c2d39c232458c4b43ab330f0f33af01f01eaa1",
+    "espec_mutantes.json": "571684312bba905e25eaf514cbcac3081221fbdb85d50a400ddb749bbba1e65c",
+    "gates/baseline.json": "650b4ed811deb1050f51466767f51c7a1854abc3af5a43e27e0b3e7bb5c4df63",
+    "gates/comparacion.json": "5607e650d158a1dbb29fb47570260470eeef92c27f10f25499f6469dcd343cad",
+    "gates/final.json": "31fe6421571d2c1d86ceb0681c314e269244fcbe0f0e73a1e9cfca48067e3215",
+    "gates/salidas/baseline.G0.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "gates/salidas/baseline.G1.txt": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+    "gates/salidas/baseline.G3.cadena.txt": "af4c92e81e3a14a2e78cfae8b55d95ed2c912a42b0d1c4c208dbfb531b3582ab",
+    "gates/salidas/baseline.G3.rapidos.txt": "92eaaded2912867cd2b268a2dcc6c8a22e9cc2eb5dcc823d7c792bbd358501a2",
+    "gates/salidas/final.G0.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "gates/salidas/final.G1.txt": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+    "gates/salidas/final.G3.cadena.txt": "39f5384d2bd8026b2555f29568c4ba66250053d09ef97b02d038b23963bfabcf",
+    "gates/salidas/final.G3.rapidos.txt": "43ab5acd1af694dc51a429b213efacf82af556ff5956c5803cef50ea6eedba66",
+    "huellas/1d9b03e3dd003fe67883.json": "8a680684639864db4ef7ec00d884c322c6ba9a9fc2011c3399cec259b5269e7c",
+    "huellas/89e61ce866e59c310e2c.json": "781ae4c83b84ffec54045b8ceb23fc930deaf1c966202977824a734f96fd266b",
+    "huellas/dfea1df46a8cbe180fca.json": "814e5052bd6e63821076c373bd787715496ecfc83a44c8b2ca9d011f4c015aa7",
+    "huellas/e28510969cb685da38ef.json": "05cd7a62f8210e8a88aa31ac69564f3010a3c533734b0d132d1ec0b1026a8264",
+    "mutantes.json": "9a2227c42322274717021bfb1fc9aaca5ca49cf918518055e8295d084bd9b1b2",
+    "oraculo.json": "6f66b748360bd0c8ae5d3261a9eb91db3203567b7f82a4cfbc21f6795d6bf449",
+    "progress.json": "f0decb6a5d8add4fec504edde3f38c79196b63141854bb5d77945891dae191a6",
+    "revisor_r1.json": "ceccaef2603d2f1a6f5d7c52991f453829703c3f4d3d5cf303df543250028404",
+    "revisor_r2.json": "8e448c4d93e76e370cf038aca1b11ab950cb8cc0390849b7461902ca8a542076"
+  },
+  "ciclo": "paso5_cierre_rfc3"
+}

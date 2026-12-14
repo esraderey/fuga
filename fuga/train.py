@@ -151,9 +151,11 @@ def main(argv=None) -> dict:
     ap.add_argument("--modulaciones", action="store_true", help="habilita tokens KEY_* seccionales en fronteras de compas (Vocab v2)")
     ap.add_argument("--compile", action="store_true", help="activa torch.compile con formas fijas de cubeta y fallback limpio")
     ap.add_argument("--sin_cubetas", action="store_true", help="desactiva acolchado por cubetas de longitud")
-    ap.add_argument("--goldfish_k", type=int, default=0, help="enmascara 1/k ataques idiosincraticos invariantes (0 = desactivado)")
+    ap.add_argument("--goldfish_k", type=int, default=0, help="enmascara 1/k ataques idiosincraticos (0 = desactivado)")
     ap.add_argument("--goldfish_df_max", type=int, default=3, help="frecuencia documental maxima por cluster para aplicar Goldfish")
     ap.add_argument("--goldfish_sal", default="fuga-gim-v1", help="sal determinista para la mascara Goldfish")
+    ap.add_argument("--goldfish_modo", choices=["invariante", "crudo"], default="invariante",
+                    help="espacio de hash Goldfish: invariante (RFC-FUGA-3) o crudo (ablacion)")
     a = ap.parse_args(argv)
     assert a.minutos or a.pasos, "fija --minutos o --pasos"
     torch.manual_seed(a.semilla)
@@ -169,17 +171,47 @@ def main(argv=None) -> dict:
     relativo = a.modo.endswith("_rel")
     repr_ = a.modo.removesuffix("_rel")
     t0 = time.time()
+    cache_valida = False
     if a.cache and os.path.exists(a.cache):
         with open(a.cache, "rb") as fc:
             cargado = pickle.load(fc)
         if len(cargado) == 4:
             seqs, ev, estilos, meta_c = cargado
-            voc = Vocab(estilos, instrumentos=bool(meta_c.get("instrumentos", a.instrumentos)),
-                        modulaciones=bool(meta_c.get("modulaciones", a.modulaciones)))
         else:
             seqs, ev, estilos = cargado
-            voc = Vocab(estilos, instrumentos=a.instrumentos, modulaciones=a.modulaciones)
-    else:
+            meta_c = {
+                "instrumentos": False,
+                "modulaciones": False,
+                "goldfish_k": 0,
+                "goldfish_df_max": 3,
+                "goldfish_sal": "fuga-gim-v1",
+                "goldfish_modo": "invariante",
+            }
+        inst_c = bool(meta_c.get("instrumentos", False))
+        mod_c = bool(meta_c.get("modulaciones", False))
+        k_c = int(meta_c.get("goldfish_k", 0))
+        df_c = int(meta_c.get("goldfish_df_max", 3))
+        sal_c = str(meta_c.get("goldfish_sal", "fuga-gim-v1"))
+        modo_c = str(meta_c.get("goldfish_modo", "invariante"))
+        mismo_gf = (k_c == int(a.goldfish_k)) and (
+            k_c == 0
+            or (
+                modo_c == a.goldfish_modo
+                and df_c == int(a.goldfish_df_max)
+                and sal_c == str(a.goldfish_sal)
+            )
+        )
+        if inst_c == bool(a.instrumentos) and mod_c == bool(a.modulaciones) and mismo_gf:
+            voc = Vocab(estilos, instrumentos=inst_c, modulaciones=mod_c)
+            cache_valida = True
+        else:
+            aviso = (f"caché {a.cache} incompatible (meta={meta_c}); recomputando con "
+                     f"instrumentos={a.instrumentos}, modulaciones={a.modulaciones}, "
+                     f"goldfish_k={a.goldfish_k}, goldfish_df_max={a.goldfish_df_max}, "
+                     f"goldfish_sal={a.goldfish_sal}, goldfish_modo={a.goldfish_modo}")
+            warnings.warn(aviso, RuntimeWarning, stacklevel=2)
+            print(f"AVISO --cache: {aviso}", flush=True)
+    if not cache_valida:
         piezas = cargar(a.datos)
         if a.max_piezas:
             piezas = piezas[: a.max_piezas]
@@ -197,13 +229,30 @@ def main(argv=None) -> dict:
             goldfish_k=a.goldfish_k,
             goldfish_df_max=a.goldfish_df_max,
             goldfish_sal=a.goldfish_sal,
+            goldfish_modo=a.goldfish_modo,
         )
         ev = trozos_eval(va, voc, a.ctx, relativo)[repr_]
         del piezas, tr, va
         if a.cache:
+            os.makedirs(os.path.dirname(a.cache) or ".", exist_ok=True)
             with open(a.cache, "wb") as fc:
                 if a.instrumentos or a.modulaciones or a.goldfish_k > 0:
-                    pickle.dump((seqs, ev, estilos, {"instrumentos": a.instrumentos, "modulaciones": a.modulaciones, "goldfish_k": a.goldfish_k}), fc)
+                    pickle.dump(
+                        (
+                            seqs,
+                            ev,
+                            estilos,
+                            {
+                                "instrumentos": a.instrumentos,
+                                "modulaciones": a.modulaciones,
+                                "goldfish_k": a.goldfish_k,
+                                "goldfish_df_max": a.goldfish_df_max,
+                                "goldfish_sal": a.goldfish_sal,
+                                "goldfish_modo": a.goldfish_modo,
+                            },
+                        ),
+                        fc,
+                    )
                 else:
                     pickle.dump((seqs, ev, estilos), fc)
     print(f"secuencias={len(seqs)} tokens={sum(len(s[0]) for s in seqs)} val_trozos={len(ev)} "
@@ -242,6 +291,7 @@ def main(argv=None) -> dict:
             "k": a.goldfish_k,
             "df_max": a.goldfish_df_max,
             "sal": a.goldfish_sal,
+            "modo": a.goldfish_modo,
             "tokens_objetivo": toks_obj,
             "tokens_supervisados": toks_sup,
             "fraccion_enmascarada": (toks_obj - toks_sup) / max(1, toks_obj),

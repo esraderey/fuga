@@ -50,7 +50,7 @@ def trozos_test(cache_test: str, datos: str, voc, op: dict, ctx: int) -> list:
 def evaluar(ckpts: list[str], cache: str, cache_test: str, datos: str = "", device: str = "auto",
             por_pieza: bool = False) -> dict:
     with open(cache, "rb") as f:
-        _, ev, _ = pickle.load(f)
+        ev = pickle.load(f)[1]
     dev = str(resolver_device(device))
     nll = _mz().nll_por_pieza if por_pieza else None
     res: dict = {"val_trozos": len(ev), "evaluaciones": {}}

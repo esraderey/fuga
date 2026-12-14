@@ -1,0 +1,22 @@
+{
+  "README.md": "2f9c07d2872e962e7ed2aa4fd4350cd338efb041d563ce32f606c6691104e54b",
+  "ensayo/paso5_informe.md": "b3d921c333258c21c091e281d15b522e6d550660813cdcf9dfdbffc02ae83572",
+  "ensayo/paso5_resultados.json": "ba52008462bf6cf53844414040855dc1725f818f58d733e4a83b3fc77d9f2b0c",
+  "ensayo/prerregistro_paso5.md": "167c7407980c60f4bad9ff869942c8bd8c4c672e102883fbfac38533e07a7feb",
+  "fuga/data.py": "3159adad4b5ca0d2e873335e60e6d56f7faf61704e2b9964174a2d5d8045dcee",
+  "fuga/ech.py": "d536e88257bdeca7e29a08c69b2d3d3219cae9432799f5ad4d48346b5e7ee808",
+  "fuga/gim.py": "098fced8cd85a1052ca8f934ca488c776fd935d5ec1818287e1692e013e398e0",
+  "fuga/smc.py": "c6047a08bd96b686750757f86d07d078b31743c5a4bbe572533e72c0e090df6b",
+  "fuga/tokenizer.py": "947987ab6079df1cea01ecce85e9cb4ac54527f472b8bc39f64258f5ef90ceb4",
+  "fuga/train.py": "2eae96211a14d50d2090e4f22ee45da348a5bc8a3fcf5768ae480fd9b338d4e0",
+  "rfc/RFC-FUGA-3.md": "237ad0248cf272983cdf75fcca0d936aa40617a0825c209a4dac78b350d7dd5a",
+  "scripts/analizar_muestras.py": "546b30830312fc02bed3c1cd1ca96d5701feeec9ed40af1114de11ba505eb208",
+  "scripts/cadena_final.py": "4a7b80217306f0e62f358d01731a438a239b04db70a5023b7aa9067c7449906b",
+  "scripts/ensayo_paso5.py": "1a32637c57ba12eed27603a2eeaf4e505bdc13bcc37f2b35ee1df4f8dc250645",
+  "scripts/evaluar_ckpts.py": "ace7a168da25e8643f7cdcae0e0bfc89deee96ce33a6d266d07ea190d35b9d89",
+  "scripts/exportar_hf.py": "6b8cb560e57c843c6248bf7bcf4e00ce76b7e6216bb4b41822b901e929b1a713",
+  "scripts/extraer_pdmx.py": "11f8ef163a97ad5b03edf75def215768ff30331844bb28560cf2e348e2103fe1",
+  "scripts/runpod/arranque.sh": "96f64aa5508d21b152b099f52c03ff2bc95af5e3c20f300a223cd12ccb1c5a33",
+  "scripts/runpod/lanzar.py": "155297aaf122e0c5d5f3da2a66a65b67bcdec2eef2a03de86bbd35e1a118b85f",
+  "tests/test_paso5.py": "f8e80d6932234de6352273d9a4baf6a6de1e97359033b70d9d58e15b6cfb9b42"
+}

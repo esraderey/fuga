@@ -71,6 +71,7 @@ def _clonar_dec(d: Decodificador) -> Decodificador:
     c.desps = list(d.desps)
     c.marcos = list(d.marcos)
     c.programas = dict(d.programas)
+    c.estilo = d.estilo
     c.tonica_abs = d.tonica_abs
     c.fase = d.fase
     c.tonica = d.tonica

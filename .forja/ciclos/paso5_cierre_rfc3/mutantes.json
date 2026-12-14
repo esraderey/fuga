@@ -1,0 +1,88 @@
+{
+  "argv": [
+    "--repo",
+    "d:\\fuga",
+    "--espec",
+    "d:\\fuga\\.forja\\espec_mutantes.json",
+    "--cmd",
+    "python -m pytest -p no:dash -q tests/test_paso5.py",
+    "--incluir",
+    "fuga",
+    "--incluir",
+    "scripts",
+    "--incluir",
+    "tests",
+    "--incluir",
+    "pyproject.toml"
+  ],
+  "comando": "python -m pytest -p no:dash -q tests/test_paso5.py",
+  "cwd": "D:\\fuga",
+  "espec": "d:\\fuga\\.forja\\espec_mutantes.json",
+  "huella_arbol": "89e61ce866e59c310e2c",
+  "muerto": 6,
+  "mutantes": [
+    {
+      "archivo": "fuga/ech.py",
+      "buscar": "    if est in ref.por_estrato:\n        return est, ref.por_estrato[est]",
+      "cola_salida": "        res_misma = ech.kad_forma_estratificado(eval_misma, ref_misma, vectores_eval=X_eval_misma, n_perm=20, n_boot=20, semilla=3)\n>       assert \"coro_mono|media|monofonica\" in res_misma[\"por_estrato\"] and res_misma[\"kad_mmd2\"] < 0.05\nE       AssertionError: assert ('coro_mono|media|monofonica' in {'media|monofonica': {'diagnostico': {'dominante': 'frase', 'magnitud_banda': {'frase': 1.0051398456772103, 'local': 0...5387, 'B': 0.9953657952367396, 'H': 0.9842398944006506}}, 'mmd2': 0.06749550975587137, 'n_eval': 18, 'n_ref': 36, ...}})\n\ntests\\test_paso5.py:136: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_paso5.py::test_kad_forma_estratificado_mitiga_sesgo_y_respalda_unitarios\n1 failed, 7 passed in 7.84s",
+      "duracion_s": 10.34,
+      "estado": "muerto",
+      "nombre": "ech_kad_ignorar_por_estrato",
+      "reemplazar": "    if False and est in ref.por_estrato:\n        return est, ref.por_estrato[est]"
+    },
+    {
+      "archivo": "fuga/ech.py",
+      "buscar": "        if len(comp_tok_s) >= 2 and len(comp_tok_s) == len(ejecucion[\"compases_s\"]):",
+      "cola_salida": "        coh_sin_rit = ech.coherencia_doble_salida(pz_larga, ej_sin_rit)\n>       assert coh_sin_rit[\"nota_f1\"] >= 0.99\nE       assert 0.1911764705882353 >= 0.99\n\ntests\\test_paso5.py:176: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_paso5.py::test_coherencia_doble_salida_y_compases_largos - ...\n1 failed, 7 passed in 7.58s",
+      "duracion_s": 10.04,
+      "estado": "muerto",
+      "nombre": "ech_coherencia_sin_proyeccion_tok",
+      "reemplazar": "        if False:"
+    },
+    {
+      "archivo": "fuga/gim.py",
+      "buscar": "    if k <= 0:\n        return set()\n    if modo == \"crudo\":\n        grupos_tk = _grupos_crudos_ticks(pieza)",
+      "cola_salida": "E       assert 1 > 1\nE        +  where 1 = len({frozenset({(0, 39), (3, 9), (3, 21), (4, 27), (5, 15), (5, 21), ...})})\nE        +    where {frozenset({(0, 39), (3, 9), (3, 21), (4, 27), (5, 15), (5, 21), ...})} = set([frozenset({(0, 39), (3, 9), (3, 21), (4, 27), (5, 15), (5, 21), ...}), frozenset({(0, 39), (3, 9), (3, 21), (4, 27), ... (3, 21), (4, 27), (5, 15), (5, 21), ...}), frozenset({(0, 39), (3, 9), (3, 21), (4, 27), (5, 15), (5, 21), ...}), ...])\n\ntests\\test_paso5.py:214: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_paso5.py::test_goldfish_crudo_vs_invariante_bajo_transposiciones\n1 failed, 7 passed in 7.59s",
+      "duracion_s": 10.1,
+      "estado": "muerto",
+      "nombre": "gim_goldfish_crudo_forzar_invariante",
+      "reemplazar": "    if k <= 0:\n        return set()\n    if False:\n        grupos_tk = _grupos_crudos_ticks(pieza)"
+    },
+    {
+      "archivo": "fuga/gim.py",
+      "buscar": "        if es_cluster or es_sub:",
+      "cola_salida": "        marcadas, stats_c = gim.cruzar_clusters_protegidos(limpias + [infiltrado], [prot], umbral_lambda=16, excluir=False)\n>       assert stats_c[\"n_marcadas_total\"] == 1\nE       assert 0 == 1\n\ntests\\test_paso5.py:233: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_paso5.py::test_cruce_protegido_eu_ai_act_y_extraer_pdmx - a...\n1 failed, 7 passed in 7.55s",
+      "duracion_s": 9.99,
+      "estado": "muerto",
+      "nombre": "gim_cruce_ignorar_cluster",
+      "reemplazar": "        if False:"
+    },
+    {
+      "archivo": "fuga/tokenizer.py",
+      "buscar": "        elif f == \"sty\":\n            self.estilo = s[4:]",
+      "cola_salida": "E       AssertionError: assert '' == 'bach'\nE         \nE         - bach\n\ntests\\test_paso5.py:273: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_paso5.py::test_decodificador_estilo_clonacion_smc_y_cache_train\n1 failed, 7 passed in 6.22s",
+      "duracion_s": 8.67,
+      "estado": "muerto",
+      "nombre": "tok_ignorar_estilo_decodificador",
+      "reemplazar": "        elif f == \"sty\":\n            self.estilo = \"\""
+    },
+    {
+      "archivo": "scripts/analizar_muestras.py",
+      "buscar": "    if sum(bucles) > 0:\n        motivos.append(\"bucle_d7\")",
+      "cola_salida": "        res_d7 = am.evaluar_muestras_rfc3(lote_d7, tr, te, compases=16)\n>       assert res_d7[\"compuerta_rfc3\"][\"pasa\"] is False and \"bucle_d7\" in res_d7[\"compuerta_rfc3\"][\"motivos_fallo\"]\nE       AssertionError: assert (False is False and 'bucle_d7' in ['anomalia_ech'])\n\ntests\\test_paso5.py:355: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_paso5.py::test_compuerta_rfc3_detecta_d7_y_gim_y_bloquea_export\n1 failed, 7 passed in 7.11s",
+      "duracion_s": 9.56,
+      "estado": "muerto",
+      "nombre": "analizar_ignorar_bucle_d7",
+      "reemplazar": "    if False:\n        motivos.append(\"bucle_d7\")"
+    }
+  ],
+  "no_aplica": 0,
+  "registrado_utc": "2026-12-14T02:56:46Z",
+  "resultado": "medido",
+  "schema_version": 1,
+  "tasa_muerte": 1.0,
+  "timeout": 0,
+  "total": 6,
+  "vivo": 0,
+  "vivos_sin_justificar": []
+}

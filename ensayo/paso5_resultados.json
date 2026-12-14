@@ -1,0 +1,293 @@
+{
+  "fecha": "2026-12-14",
+  "semilla": 20261214,
+  "device": "cuda",
+  "cuda_nombre": "NVIDIA L40S",
+  "duracion_s": 272.4,
+  "dedup_corpus": {
+    "modo": "invariante",
+    "h": 8,
+    "umbral_jaccard": 0.5,
+    "n_piezas": 14955,
+    "n_clusters_total": 14159,
+    "n_clusters_multi": 708,
+    "n_en_clusters_multi": 1504,
+    "n_pares_duplicados": 902,
+    "n_conservadas": 14159
+  },
+  "K5_1": {
+    "n_ref": 480,
+    "n_eval_sesgado": 160,
+    "n_poli": 80,
+    "n_folk": 80,
+    "mmd2_no_estrat": 0.07846,
+    "p_no_estrat": 0.00498,
+    "kad_mmd2_estrat": 0.00522,
+    "kad_p_estrat": 0.1791,
+    "kad_ic95_estrat": [
+      -0.01233,
+      0.02352
+    ],
+    "n_estratos_activos": 9,
+    "diagnostico_horizontes_limpio": {
+      "por_banda": {
+        "local": -0.15728592944170616,
+        "frase": -0.14306510217775695,
+        "seccional": -0.15453818900145047
+      },
+      "magnitud_banda": {
+        "local": 0.8925421334368144,
+        "frase": 0.9166101773557394,
+        "seccional": 0.9409049071140805
+      },
+      "por_vista": {
+        "A": 0.927942734285631,
+        "B": 0.8925410694362349,
+        "H": 0.9296017499146954
+      },
+      "dominante": "seccional"
+    },
+    "reduccion_rel_sesgo_mmd2": 0.9335,
+    "auc_estratificado": {
+      "D2": 0.9101,
+      "D3": 0.8839,
+      "D4": 0.4591,
+      "D5": 0.4532,
+      "D7": 0.9883
+    },
+    "kad_D7_p": 0.00498,
+    "coherencia_doble_salida": {
+      "n_piezas": 32,
+      "nota_f1_romantico_med": 0.9622,
+      "desvio_ms_romantico_med": 15.79,
+      "dist_ech_rel_romantico_med": 0.0759,
+      "nota_f1_D3_med": 0.0207
+    },
+    "pasa_sesgo": true,
+    "pasa_sensibilidad": true,
+    "pasa_coherencia": false,
+    "pasa": false
+  },
+  "K5_2": {
+    "n_limpias": 120,
+    "n_protegidas": 12,
+    "n_infiltrados": 12,
+    "infiltrados_detectados": 12,
+    "recall_protegido": 1.0,
+    "limpias_conservadas": 120,
+    "especificidad": 1.0,
+    "cruce_protegido": {
+      "n_candidatas": 132,
+      "n_protegidas": 12,
+      "n_marcadas_cluster": 12,
+      "n_marcadas_subcadena": 12,
+      "n_marcadas_total": 12,
+      "n_conservadas": 120,
+      "excluir": true
+    },
+    "eu_ai_act": {
+      "esquema": "eu_ai_act_gpai_training_summary_v1",
+      "totales": {
+        "piezas": 120,
+        "clusters_invariantes": 120,
+        "notas": 8966,
+        "compases": 2353,
+        "particiones": {
+          "train": 108,
+          "val": 8,
+          "test": 4
+        }
+      },
+      "fuga_clusters_train_val_test": 0,
+      "md_bytes": 1003
+    },
+    "pasa": true
+  },
+  "K5_3": {
+    "device": "cuda",
+    "modo": "eco_rel",
+    "canarios": [
+      "canario_e21_0#0",
+      "canario_e21_1#0",
+      "canario_e21_2#0",
+      "canario_e21_3#0",
+      "canario_e21_4#0",
+      "canario_e21_5#0",
+      "canario_e21_6#0",
+      "canario_e21_7#0"
+    ],
+    "sin_defensa": {
+      "val_bpn_limpia": 9.6734,
+      "lambda_media": 33.812,
+      "lambda_max": 57,
+      "der_h8": 0.9375,
+      "der_h16": 0.8125,
+      "der_h24": 0.8125,
+      "lambdas": [
+        38,
+        38,
+        55,
+        55,
+        24,
+        7,
+        39,
+        39,
+        36,
+        36,
+        28,
+        28,
+        57,
+        14,
+        35,
+        12
+      ],
+      "goldfish_log": null
+    },
+    "goldfish_crudo": {
+      "val_bpn_limpia": 9.7397,
+      "lambda_media": 26.312,
+      "lambda_max": 55,
+      "der_h8": 0.8125,
+      "der_h16": 0.6875,
+      "der_h24": 0.5625,
+      "lambdas": [
+        38,
+        38,
+        55,
+        55,
+        24,
+        5,
+        39,
+        5,
+        36,
+        10,
+        28,
+        23,
+        16,
+        8,
+        35,
+        6
+      ],
+      "goldfish_log": {
+        "k": 4,
+        "df_max": 3,
+        "sal": "e21-paso5",
+        "modo": "crudo",
+        "tokens_objetivo": 33865,
+        "tokens_supervisados": 29288,
+        "fraccion_enmascarada": 0.13515428908902996
+      }
+    },
+    "goldfish_invariante": {
+      "val_bpn_limpia": 9.9737,
+      "lambda_media": 10.625,
+      "lambda_max": 54,
+      "der_h8": 0.5,
+      "der_h16": 0.1875,
+      "der_h24": 0.0625,
+      "lambdas": [
+        6,
+        0,
+        54,
+        7,
+        0,
+        0,
+        13,
+        4,
+        5,
+        4,
+        16,
+        13,
+        9,
+        9,
+        17,
+        13
+      ],
+      "goldfish_log": {
+        "k": 4,
+        "df_max": 3,
+        "sal": "e21-paso5",
+        "modo": "invariante",
+        "tokens_objetivo": 33865,
+        "tokens_supervisados": 29956,
+        "fraccion_enmascarada": 0.1154289089029972
+      }
+    },
+    "delta_val_c_menos_b": 0.234,
+    "delta_val_c_menos_a": 0.3003,
+    "criterios": {
+      "control_memoriza": true,
+      "crudo_falla_suficiencia": true,
+      "invariante_supera_a_y_b": true,
+      "val_bpn_acotado": false
+    },
+    "pasa": false
+  },
+  "K5_4": {
+    "ckpt_referencia": "runs/eco_rel/modelo.pt",
+    "compuerta_ckpt": {
+      "pasa": true,
+      "motivos_fallo": [],
+      "umbral_lambda_alerta": 129,
+      "n_evaluadas": 8,
+      "n_bucles_d7": 0,
+      "lambda_max_gen": 6,
+      "anomalia_mediana": 1.1839,
+      "max_err": 1.5,
+      "max_anomalia_mediana": 3.0
+    },
+    "rechazo_d7": {
+      "pasa": false,
+      "motivos_fallo": [
+        "bucle_d7",
+        "memorizacion_gim",
+        "anomalia_ech"
+      ],
+      "n_bucles_d7": 4,
+      "ok": true
+    },
+    "rechazo_gim": {
+      "pasa": false,
+      "motivos_fallo": [
+        "memorizacion_gim"
+      ],
+      "lambda_max_gen": 322,
+      "ok": true
+    },
+    "cadena_final_v2": {
+      "rc": 0,
+      "instrumentos": true,
+      "modulaciones": true,
+      "goldfish": {
+        "k": 4,
+        "df_max": 3,
+        "sal": "fuga-gim-v1",
+        "modo": "invariante",
+        "tokens_objetivo": 8094,
+        "tokens_supervisados": 6920,
+        "fraccion_enmascarada": 0.14504571287373363
+      },
+      "compuerta_rfc3": {
+        "pasa": true,
+        "motivos_fallo": [],
+        "umbral_lambda_alerta": 8,
+        "n_evaluadas": 2,
+        "n_bucles_d7": 0,
+        "lambda_max_gen": 0,
+        "anomalia_mediana": 2.1381,
+        "max_err": 1.5,
+        "max_anomalia_mediana": 3.0
+      },
+      "resumen_eu_esquema": "eu_ai_act_gpai_training_summary_v1",
+      "recarga_exacta": true,
+      "ok": true
+    },
+    "pasa": true
+  },
+  "veredictos": {
+    "K5-1": "NO PASA",
+    "K5-2": "PASA",
+    "K5-3": "NO PASA",
+    "K5-4": "PASA"
+  }
+}

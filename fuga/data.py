@@ -63,15 +63,23 @@ def secuencias(
     goldfish_df_max: int = 3,
     goldfish_sal: str = "fuga-gim-v1",
     goldfish_df: dict | None = None,
+    goldfish_modo: str = "invariante",
 ):
     """Trozos consecutivos (por compases) de cada pieza y transposición. Returns [(ids, compas, perdida|None)]."""
     fl = _flags(repr_)
     if goldfish_k > 0 and goldfish_df is None:
-        goldfish_df = tabla_df_goldfish(piezas)
+        goldfish_df = tabla_df_goldfish(piezas, modo=goldfish_modo)
     out = []
     for pz in piezas:
         ataques_gf = (
-            ataques_goldfish_pieza(pz, k=goldfish_k, df_max=goldfish_df_max, sal=goldfish_sal, df_tabla=goldfish_df)
+            ataques_goldfish_pieza(
+                pz,
+                k=goldfish_k,
+                df_max=goldfish_df_max,
+                sal=goldfish_sal,
+                df_tabla=goldfish_df,
+                modo=goldfish_modo,
+            )
             if goldfish_k > 0
             else None
         )

@@ -1,0 +1,21 @@
+{
+  "allowed_paths": [],
+  "baseline": [],
+  "ciclo": "paso5_cierre_rfc3",
+  "criteria": [],
+  "decisions": [],
+  "en_vuelo": [],
+  "last_updated_utc": "2026-12-14T03:02:21Z",
+  "next_step": "Explorar y registrar el baseline.",
+  "preexisting_changes": [],
+  "risk": "R2",
+  "schema_version": 1,
+  "sellos": [
+    {
+      "archivo": "ensayo/prerregistro_paso5.md",
+      "sha256": "167c7407980c60f4bad9ff869942c8bd8c4c672e102883fbfac38533e07a7feb",
+      "utc": "2026-12-14T00:08:46Z"
+    }
+  ],
+  "task": "Paso 5: cierre RFC-FUGA-3 (KAD-forma estratificado, gobernanza PDMX x Lakh + EU AI Act, compuerta automatica ECH/D7+GIM en cadena final y ensayo GPU E2-1 de 3 brazos)"
+}

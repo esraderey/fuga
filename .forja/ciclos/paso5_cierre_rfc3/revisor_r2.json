@@ -1,0 +1,112 @@
+{
+  "dimensiones": [
+    {
+      "dimension": "correccion",
+      "evidencia": "ensayo/prerregistro_paso5.md restaurado exactamente al sha256 sellado 167c7407980c60f4bad9ff869942c8bd8c4c672e102883fbfac38533e07a7feb (.forja/progress.json:22-24); fuga/ech.py:736-753,869-880 descuenta pares duplicados fuera de diagonal en bootstrap (paso5_resultados.json:25-30: kad_mmd2_estrat=0.00522 dentro de kad_ic95_estrat=[-0.01233, 0.02352]); paso5_informe.md, RFC-FUGA-3.md:88-91 y README.md:122 coinciden exactamente con paso5_resultados.json (K5-1 NO PASA, K5-2 PASA, K5-3 NO PASA en val_bpn_acotado con 3/3 defensa, K5-4 PASA).",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "regresiones",
+      "evidencia": "python -m compileall -q fuga scripts tests, ruff check y pytest tests/test_paso5.py (8 passed) en verde sobre huella 89e61ce866e59c310e2c; .forja/gates/comparacion.json reporta G3:rapidos (105 passed) y G3:cadena (5 passed) sin fallos nuevos; .forja/alcance_verificacion.json (0 violaciones) confirma tests previos intactos.",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "errores",
+      "evidencia": "scripts/exportar_hf.py:264-268 y scripts/cadena_final.py:334-338 fallan cerrado (RuntimeError) cuando falta analisis_muestras.json, falta compuerta_rfc3 o pasa es False (verificado en tests/test_paso5.py:370-384).",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "seguridad",
+      "evidencia": "scripts/runpod/lanzar.py:60-66 mantiene verificacion SHA-256 del bundle antes de extraer y referencias a secretos RunPod; el cierre fail-closed de --exigir_compuerta impide exportar modelos no auditados.",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "concurrencia",
+      "evidencia": "El delta no introduce hilos, multiprocesamiento ni estado concurrente compartido.",
+      "juicio": "no_aplica"
+    },
+    {
+      "dimension": "eficiencia",
+      "evidencia": "_mmd2_de_gram en fuga/ech.py:736-746 opera con mascaras booleanas sobre matrices ya reducidas por estrato y _muestra_boot_indices en fuga/ech.py:749-753 solo repite muestreo si todos los indices son identicos; es_bucle_d7 en scripts/analizar_muestras.py:60-73 recorre O(T^2) sobre ~16 compases (coste despreciable).",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "mantenibilidad",
+      "evidencia": "Ventana deslizante limpia en scripts/analizar_muestras.py:60-73; validacion uniforme de goldfish_k, goldfish_df_max, goldfish_sal y goldfish_modo en fuga/train.py:190-203,245-252; rama elif muerta eliminada en fuga/gim.py:744-747.",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "oraculo",
+      "evidencia": ".forja/oraculo.json (55 asserts anadidos, 0 eliminados/modificados, 0 sospechosos) y .forja/mutantes.json (6/6 muertos, 0 vivos); tests/test_paso5.py:112,120,316,352-353,370-377 cubre ahora IC95 bootstrap, bucle D7 tardio, --exigir_compuerta fail-closed e invalidacion de cache por goldfish_df_max.",
+      "juicio": "ok"
+    }
+  ],
+  "hallazgos": [],
+  "huella_revisada": "89e61ce866e59c310e2c",
+  "independencia": "contextual",
+  "objecion_mas_fuerte": {
+    "descripcion": "En la corrida final de RunPod L40S (ensayo/paso5_resultados.json), dos de los cuatro criterios pre-registrados quedan en NO PASA (K5-1 por coherencia nota_f1=0.9622 < 0.99 bajo ritardando cuadratico y K5-3 por delta_val_c_menos_b=0.234 > 0.15 sobre 24 piezas de validacion), y K5-4 evaluo el checkpoint de respaldo runs/eco_rel/modelo.pt en lugar del modelo de 151M runs/fuga_s_rel_3h/modelo_mejor.pt.",
+    "valoracion": "No bloquea la aceptacion del codigo ni del cierre del ciclo: los umbrales sellados en ensayo/prerregistro_paso5.md no se alteraron post hoc, ambos NO PASA y la sustitucion contemplada en prerregistro_paso5.md:58 se reportan con total transparencia en paso5_informe.md, RFC-FUGA-3.md y README.md, mientras los mecanismos implementados (estratificacion KAD-forma sin sesgo, cruce PDMX x Lakh + EU AI Act, compuerta fail-closed y reduccion de memorizacion E2-1 3/3) quedan verificados."
+  },
+  "ronda": 2,
+  "schema_version": 1,
+  "seguimiento": [
+    {
+      "estado": "aplicado",
+      "evidencia": "ensayo/prerregistro_paso5.md:1-67 restaurado a 6285 bytes con sha256 exacto 167c7407980c60f4bad9ff869942c8bd8c4c672e102883fbfac38533e07a7feb igual al sello de .forja/progress.json:22-24 y ensayo/paso5_informe.md:4.",
+      "hallazgo": "[Bloqueante] Archivo prerregistro sellado alterado tras el sello (167c7407... vs 3a49190e...)"
+    },
+    {
+      "estado": "aplicado",
+      "evidencia": "fuga/ech.py:736-753,869-880 descuenta pares repetidos fuera de diagonal via ix[:,None]!=ix[None,:]; en ensayo/paso5_resultados.json:25-30 (re-corrido en RunPod L40S), kad_mmd2_estrat=0.00522 queda dentro de kad_ic95_estrat=[-0.01233, 0.02352].",
+      "hallazgo": "[Mayor] Sesgo positivo en el bootstrap de kad_forma_estratificado (IC95 fuera del estimador puntual)"
+    },
+    {
+      "estado": "aplicado",
+      "evidencia": "scripts/exportar_hf.py:264-268 y scripts/cadena_final.py:334-338 exigen isinstance(comp, dict) y comp.get('pasa', False) lanzando RuntimeError.",
+      "hallazgo": "[Mayor] --exigir_compuerta falla abierto cuando falta analisis_muestras.json o compuerta_rfc3"
+    },
+    {
+      "estado": "aplicado",
+      "evidencia": "tests/test_paso5.py:112,120 comprueba ic95[0] <= kad_mmd2 <= ic95[1]; tests/test_paso5.py:370-377 verifica RuntimeError sin analisis_muestras.json y sin clave compuerta_rfc3; lineas 307-316 y 347-353 cubren cache goldfish_df_max y bucle D7 tardio.",
+      "hallazgo": "[Menor] Oraculo sin aserto IC95 ni cobertura fail-closed de --exigir_compuerta"
+    },
+    {
+      "estado": "aplicado",
+      "evidencia": "scripts/analizar_muestras.py:60-73 implementa ventana deslizante b0..len(act)-largo_min verificada en tests/test_paso5.py:347-353.",
+      "hallazgo": "[Menor] es_bucle_d7 anclado al compas 0 no detectaba bucles tardios"
+    },
+    {
+      "estado": "aplicado",
+      "evidencia": "fuga/train.py:193-203,249-250 valida y persiste goldfish_df_max y goldfish_sal; fuga/gim.py:744-747 elimina el elif...: pass muerto.",
+      "hallazgo": "[Menor] Validacion incompleta de --cache para goldfish_df_max/sal y rama elif muerta en gim.py"
+    }
+  ],
+  "veredicto": "aprobar",
+  "verificaciones_ejecutadas": [
+    {
+      "comando": "python -m compileall -q fuga scripts tests",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m ruff check --target-version py310 --select E,F,W,B --ignore E501 fuga tests scripts",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q tests/test_paso5.py",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q --ignore=tests/test_cadena_final.py",
+      "resultado": "no_ejecutado"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q tests/test_cadena_final.py",
+      "resultado": "no_ejecutado"
+    },
+    {
+      "comando": "python scripts/ensayo_paso5.py --datos data/corpus_pd.jsonl --device cuda --out ensayo/paso5_resultados.json",
+      "resultado": "no_ejecutado"
+    }
+  ]
+}

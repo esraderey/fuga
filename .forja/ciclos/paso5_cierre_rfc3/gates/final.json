@@ -1,0 +1,193 @@
+{
+  "etiqueta": "final",
+  "gates": {
+    "G0": {
+      "argv": [
+        "correr",
+        "--repo",
+        "d:\\fuga",
+        "--etiqueta",
+        "final",
+        "--gate",
+        "G0",
+        "--cmd",
+        "python -m compileall -q fuga scripts tests",
+        "--rutas",
+        "fuga/",
+        "--rutas",
+        "scripts/",
+        "--rutas",
+        "tests/"
+      ],
+      "carga": {
+        "nucleos": 10
+      },
+      "codigo_salida": 0,
+      "cola_salida": "",
+      "comando": "python -m compileall -q fuga scripts tests",
+      "conteos": {},
+      "cwd": "D:\\fuga",
+      "duracion_s": 0.23,
+      "estado_bruto": "pass",
+      "fallos": [],
+      "hash_normalizado": "e3b0c44298fc1c14",
+      "hash_salida": "e3b0c44298fc1c14",
+      "herramienta": "ninguno",
+      "huella_arbol": "89e61ce866e59c310e2c",
+      "huella_rutas": "897ba1259af7e75b940e",
+      "registrado_utc": "2026-12-14T02:56:53Z",
+      "rutas": [
+        "fuga/",
+        "scripts/",
+        "tests/"
+      ],
+      "salida_completa": "gates/salidas/final.G0.txt",
+      "tests": {},
+      "timeout": false,
+      "timeout_s": 900
+    },
+    "G1": {
+      "argv": [
+        "correr",
+        "--repo",
+        "d:\\fuga",
+        "--etiqueta",
+        "final",
+        "--gate",
+        "G1",
+        "--cmd",
+        "python -m ruff check --target-version py310 --select E,F,W,B --ignore E501 fuga tests scripts",
+        "--version-cmd",
+        "python -m ruff --version",
+        "--rutas",
+        "fuga/",
+        "--rutas",
+        "scripts/",
+        "--rutas",
+        "tests/"
+      ],
+      "carga": {
+        "nucleos": 10
+      },
+      "codigo_salida": 0,
+      "cola_salida": "All checks passed!",
+      "comando": "python -m ruff check --target-version py310 --select E,F,W,B --ignore E501 fuga tests scripts",
+      "conteos": {},
+      "cwd": "D:\\fuga",
+      "duracion_s": 0.21,
+      "estado_bruto": "pass",
+      "fallos": [],
+      "hash_normalizado": "82b3e6a6c090a576",
+      "hash_salida": "82b3e6a6c090a576",
+      "herramienta": "ninguno",
+      "huella_arbol": "89e61ce866e59c310e2c",
+      "huella_rutas": "897ba1259af7e75b940e",
+      "registrado_utc": "2026-12-14T02:56:56Z",
+      "rutas": [
+        "fuga/",
+        "scripts/",
+        "tests/"
+      ],
+      "salida_completa": "gates/salidas/final.G1.txt",
+      "tests": {},
+      "timeout": false,
+      "timeout_s": 900,
+      "version": "ruff 0.8.6"
+    },
+    "G3:cadena": {
+      "argv": [
+        "correr",
+        "--repo",
+        "d:\\fuga",
+        "--etiqueta",
+        "final",
+        "--gate",
+        "G3:cadena",
+        "--cmd",
+        "python -m pytest -p no:dash -q tests/test_cadena_final.py",
+        "--rutas",
+        "fuga/",
+        "--rutas",
+        "scripts/",
+        "--rutas",
+        "tests/"
+      ],
+      "carga": {
+        "nucleos": 10
+      },
+      "codigo_salida": 0,
+      "cola_salida": ".....                                                                    [100%]\n5 passed in 106.00s (0:01:46)",
+      "comando": "python -m pytest -p no:dash -q tests/test_cadena_final.py",
+      "conteos": {},
+      "cwd": "D:\\fuga",
+      "duracion_s": 108.62,
+      "estado_bruto": "pass",
+      "fallos": [],
+      "hash_normalizado": "4010118f70b626f8",
+      "hash_salida": "39f5384d2bd8026b",
+      "herramienta": "ninguno",
+      "huella_arbol": "89e61ce866e59c310e2c",
+      "huella_rutas": "897ba1259af7e75b940e",
+      "registrado_utc": "2026-12-14T02:56:58Z",
+      "rutas": [
+        "fuga/",
+        "scripts/",
+        "tests/"
+      ],
+      "salida_completa": "gates/salidas/final.G3.cadena.txt",
+      "tests": {
+        "pasaron": 5
+      },
+      "timeout": false,
+      "timeout_s": 900
+    },
+    "G3:rapidos": {
+      "argv": [
+        "correr",
+        "--repo",
+        "d:\\fuga",
+        "--etiqueta",
+        "final",
+        "--gate",
+        "G3:rapidos",
+        "--cmd",
+        "python -m pytest -p no:dash -q --ignore=tests/test_cadena_final.py",
+        "--rutas",
+        "fuga/",
+        "--rutas",
+        "scripts/",
+        "--rutas",
+        "tests/"
+      ],
+      "carga": {
+        "nucleos": 10
+      },
+      "codigo_salida": 0,
+      "cola_salida": "........................................................................ [ 68%]\n.................................                                        [100%]\n============================== warnings summary ===============================\ntests/test_paso4.py::test_colar_cubetas_exactitud_tope_ctx_y_compile_fallback\n  D:\\fuga\\fuga\\train.py:275: RuntimeWarning: torch.compile no disponible (BackendCompilerFailed: backend='inductor' raised:\n  RuntimeError: Compiler: cl is not found.\n  \n  Set TORCH_LOGS=\"+dynamo\" and TORCHDYNAMO_VERBOSE=1 for more information\n  \n  \n  You can suppress this exception and fall back to eager by setting:\n      import torch._dynamo\n      torch._dynamo.config.suppress_errors = True\n  ); usando modo eager\n    model_exec, info_compile = (preparar_compile(model, dev, bf16) if a.compile\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n105 passed, 1 warning in 69.00s (0:01:09)",
+      "comando": "python -m pytest -p no:dash -q --ignore=tests/test_cadena_final.py",
+      "conteos": {},
+      "cwd": "D:\\fuga",
+      "duracion_s": 72.71,
+      "estado_bruto": "pass",
+      "fallos": [],
+      "hash_normalizado": "ea9088fb8879721a",
+      "hash_salida": "43ab5acd1af694dc",
+      "herramienta": "ninguno",
+      "huella_arbol": "89e61ce866e59c310e2c",
+      "huella_rutas": "897ba1259af7e75b940e",
+      "registrado_utc": "2026-12-14T02:58:48Z",
+      "rutas": [
+        "fuga/",
+        "scripts/",
+        "tests/"
+      ],
+      "salida_completa": "gates/salidas/final.G3.rapidos.txt",
+      "tests": {
+        "pasaron": 105
+      },
+      "timeout": false,
+      "timeout_s": 900
+    }
+  },
+  "schema_version": 2
+}

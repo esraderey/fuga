@@ -25,6 +25,11 @@ MAX_HORAS="${FUGA_MAX_HORAS:-3}"
 PRECIO="${FUGA_PRECIO_HORA:-3.0}"
 PRUEBA="${FUGA_PRUEBA:-0}"
 RAIZ_RUN="runs/final_h100"
+RUTA_CORRIDA="corridas/final_h100"
+if [ "$PLAN" = "ensayo_paso5" ]; then
+  RUTA_CORRIDA="corridas/ensayo_paso5"
+fi
+export FUGA_RUTA_CORRIDA="$RUTA_CORRIDA"
 mkdir -p runs
 LOG="runs/arranque.log"
 exec > >(tee -a "$LOG") 2>&1
@@ -40,15 +45,20 @@ apagar_pod() {
 subir_log() {   # copia este registro al dataset privado para poder leerlo sin entrar al pod (si falla, no pasa nada)
   sleep 1
   "$PY" - <<'PY' || true
+import os
 from huggingface_hub import HfApi
-HfApi().upload_file(path_or_fileobj="runs/arranque.log", path_in_repo="corridas/final_h100/arranque.log",
+HfApi().upload_file(path_or_fileobj="runs/arranque.log", path_in_repo=f"{os.environ['FUGA_RUTA_CORRIDA']}/arranque.log",
                     repo_id="esraderey/fuga-datos", repo_type="dataset", commit_message="registro del arranque")
 PY
 }
 al_salir() {
   rc=$?
   if [ "$rc" != "0" ] && [ "$PRUEBA" != "1" ]; then
-    hito "ARRANQUE FALLÓ con código $rc"
+    if [ "$PLAN" = "ensayo_paso5" ]; then
+      hito "ENSAYO PASO 5 FALLÓ con código $rc"
+    else
+      hito "ARRANQUE FALLÓ con código $rc"
+    fi
     subir_log
     if [ "$APAGAR" = "1" ]; then apagar_pod; fi
   fi
@@ -79,6 +89,33 @@ PY
 
 "$PY" scripts/runpod/datos.py bajar
 hito "datos verificados; pasando los tests"
+if [ "$PLAN" = "ensayo_paso5" ]; then
+  "$PY" -m pytest -q -x --ignore=tests/test_cadena_final.py
+  if [ ! -f runs/eco_rel/modelo.pt ]; then
+    "$PY" - <<'PY'
+import os, shutil
+from huggingface_hub import hf_hub_download
+p = hf_hub_download("esraderey/fuga-datos", "corridas/ensayo_paso5/eco_rel_modelo.pt", repo_type="dataset")
+os.makedirs("runs/eco_rel", exist_ok=True)
+shutil.copyfile(p, "runs/eco_rel/modelo.pt")
+PY
+  fi
+  hito "iniciando ensayo_paso5.py en GPU"
+  subir_log
+  "$PY" scripts/ensayo_paso5.py --datos data/corpus_pd.jsonl --device cuda --out ensayo/paso5_resultados.json
+  "$PY" - <<'PY'
+from huggingface_hub import HfApi
+HfApi().upload_file(path_or_fileobj="ensayo/paso5_resultados.json",
+                    path_in_repo="corridas/ensayo_paso5/paso5_resultados.json",
+                    repo_id="esraderey/fuga-datos", repo_type="dataset",
+                    commit_message="resultados ensayo paso 5")
+PY
+  hito "ENSAYO PASO 5 TERMINADO"
+  subir_log
+  if [ "$APAGAR" = "1" ]; then apagar_pod; fi
+  exit 0
+fi
+
 "$PY" -m pytest -q -x
 
 if [ "$PRUEBA" = "1" ]; then

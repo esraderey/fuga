@@ -1,0 +1,38 @@
+[
+  {
+    "nombre": "ech_kad_ignorar_por_estrato",
+    "archivo": "fuga/ech.py",
+    "buscar": "    if est in ref.por_estrato:\n        return est, ref.por_estrato[est]",
+    "reemplazar": "    if False and est in ref.por_estrato:\n        return est, ref.por_estrato[est]"
+  },
+  {
+    "nombre": "ech_coherencia_sin_proyeccion_tok",
+    "archivo": "fuga/ech.py",
+    "buscar": "        if len(comp_tok_s) >= 2 and len(comp_tok_s) == len(ejecucion[\"compases_s\"]):",
+    "reemplazar": "        if False:"
+  },
+  {
+    "nombre": "gim_goldfish_crudo_forzar_invariante",
+    "archivo": "fuga/gim.py",
+    "buscar": "    if k <= 0:\n        return set()\n    if modo == \"crudo\":\n        grupos_tk = _grupos_crudos_ticks(pieza)",
+    "reemplazar": "    if k <= 0:\n        return set()\n    if False:\n        grupos_tk = _grupos_crudos_ticks(pieza)"
+  },
+  {
+    "nombre": "gim_cruce_ignorar_cluster",
+    "archivo": "fuga/gim.py",
+    "buscar": "        if es_cluster or es_sub:",
+    "reemplazar": "        if False:"
+  },
+  {
+    "nombre": "tok_ignorar_estilo_decodificador",
+    "archivo": "fuga/tokenizer.py",
+    "buscar": "        elif f == \"sty\":\n            self.estilo = s[4:]",
+    "reemplazar": "        elif f == \"sty\":\n            self.estilo = \"\""
+  },
+  {
+    "nombre": "analizar_ignorar_bucle_d7",
+    "archivo": "scripts/analizar_muestras.py",
+    "buscar": "    if sum(bucles) > 0:\n        motivos.append(\"bucle_d7\")",
+    "reemplazar": "    if False:\n        motivos.append(\"bucle_d7\")"
+  }
+]

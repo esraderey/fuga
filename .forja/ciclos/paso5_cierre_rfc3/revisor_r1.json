@@ -1,0 +1,111 @@
+{
+  "dimensiones": [
+    {
+      "dimension": "correccion",
+      "evidencia": "1) El prerregistro sellado ensayo/prerregistro_paso5.md fue modificado tras sellarse en .forja/progress.json:21-25 (sha256 sellado 167c7407980c60f4bad9ff869942c8bd8c4c672e102883fbfac38533e07a7feb citado en ensayo/paso5_informe.md:4 vs sha256 actual en disco 3a49190e7b5f1a347c03b29da06aab61a86dabc82e12c79b6c8f86b930860f57). 2) En fuga/ech.py:737-744,860-869, kad_forma_estratificado reutiliza _mmd2_de_gram sobre indices bootstrap con reemplazo, dejando pares fuera de la diagonal con indices repetidos (K[i,i]=1.0) sin restar; en ensayo/paso5_resultados.json:25-30 y ensayo/paso5_informe.md:28, kad_mmd2_estrat=0.00522 queda fuera de su propio IC95 [0.01585, 0.06111]. 3) K5-2, K5-3 y K5-4 cuadran aritmeticamente y K5-1 reporta NO PASA en coherencia (0.9622 < 0.99).",
+      "juicio": "hallazgos"
+    },
+    {
+      "dimension": "regresiones",
+      "evidencia": "105 passed en pytest --ignore=tests/test_cadena_final.py y 8 passed en tests/test_paso5.py; compileall y ruff en verde; alcance_verificacion.json (0 violaciones) y oraculo.json (0 eliminados/modificados) confirman que tests/test_*.py previos permanecen intactos.",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "errores",
+      "evidencia": "En scripts/exportar_hf.py:263-265 y scripts/cadena_final.py:330-335, la opcion --exigir_compuerta falla abierto (aprueba silenciosamente) si analisis_muestras.json no existe o no contiene compuerta_rfc3.",
+      "juicio": "hallazgos"
+    },
+    {
+      "dimension": "seguridad",
+      "evidencia": "scripts/runpod/lanzar.py:60-66 verifica SHA-256 antes de extraer el tar.gz y usa secretos de RunPod sin exponer credenciales en URLs ni logs; no hay secretos duros en cambio.patch.",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "concurrencia",
+      "evidencia": "El cambio no introduce hilos, multiprocesamiento ni estado compartido concurrente.",
+      "juicio": "no_aplica"
+    },
+    {
+      "dimension": "eficiencia",
+      "evidencia": "fuga/ech.py:431-461 calcula k-NN en bloques de 256 filas y mediana_d2 sobre muestra de hasta 512 filas (verificado atol=1e-10 en tests/test_paso5.py:42-59); scripts/analizar_muestras.py:122-140 acota R_ref a 480 piezas balanceadas por fuente.",
+      "juicio": "ok"
+    },
+    {
+      "dimension": "mantenibilidad",
+      "evidencia": "Rama muerta elif...: pass en fuga/gim.py:747-748; es_bucle_d7 en scripts/analizar_muestras.py:60-69 ancla el periodo al compas 0 y no detecta bucles tardios; fuga/train.py:183-188 invalida --cache por goldfish_k y goldfish_modo pero omite goldfish_df_max y goldfish_sal.",
+      "juicio": "hallazgos"
+    },
+    {
+      "dimension": "oraculo",
+      "evidencia": "oraculo.json (49 asserts anadidos, 0 debilitados) y mutantes.json (6/6 muertos) verifican el nucleo, pero tests/test_paso5.py:110-114 no comprueba ic95[0] <= kad_mmd2 <= ic95[1] y tests/test_paso5.py:339-354 no prueba --exigir_compuerta con analisis_muestras.json ausente.",
+      "juicio": "hallazgos"
+    }
+  ],
+  "hallazgos": [
+    {
+      "descripcion": "Archivo prerregistro sellado alterado tras el sello: .forja/progress.json (2026-12-14T00:08:46Z) y ensayo/paso5_informe.md citan sha256 167c7407980c60f4bad9ff869942c8bd8c4c672e102883fbfac38533e07a7feb, pero ensayo/prerregistro_paso5.md en disco tiene sha256 3a49190e7b5f1a347c03b29da06aab61a86dabc82e12c79b6c8f86b930860f57 (modificado a las 00:35:13Z), infringiendo la regla de inmutabilidad.",
+      "evidencia": "ensayo/prerregistro_paso5.md:66-67; .forja/progress.json:20-25; ensayo/paso5_informe.md:4",
+      "severidad": "bloqueante"
+    },
+    {
+      "descripcion": "Sesgo positivo en el bootstrap de kad_forma_estratificado: bx y by se muestrean con reemplazo y se pasan a _mmd2_de_gram, cuya resta con np.trace(Kxx)/np.trace(Kyy) no descuenta los pares fuera de diagonal con indices repetidos (K[i,i]=1.0). En consecuencia, el IC95 bootstrap [0.01585, 0.06111] no contiene al estimador puntual kad_mmd2_estrat=0.00522.",
+      "evidencia": "fuga/ech.py:737-744,860-869; ensayo/paso5_resultados.json:25-30; ensayo/paso5_informe.md:28",
+      "severidad": "mayor"
+    },
+    {
+      "descripcion": "--exigir_compuerta falla abierto cuando analisis_muestras.json no existe o carece de compuerta_rfc3 (comp_rfc3 is None), permitiendo exportar/continuar sin haber pasado la compuerta obligatoria.",
+      "evidencia": "scripts/exportar_hf.py:263-265; scripts/cadena_final.py:330-335",
+      "severidad": "mayor"
+    },
+    {
+      "descripcion": "El oraculo test_kad_forma_estratificado_mitiga_sesgo_y_respalda_unitarios no comprueba que el estimador puntual caiga dentro del IC95 ni cubre --exigir_compuerta cuando falta analisis_muestras.json.",
+      "evidencia": "tests/test_paso5.py:110-114,339-354",
+      "severidad": "menor"
+    },
+    {
+      "descripcion": "es_bucle_d7 solo compara act[b] == act[b % periodo] respecto al inicio de la pieza, por lo que no detectaria un bucle periodico que comience despues de varios compases iniciales validos.",
+      "evidencia": "scripts/analizar_muestras.py:42-70",
+      "severidad": "menor"
+    },
+    {
+      "descripcion": "Validacion incompleta de --cache en train.py (no comprueba goldfish_df_max ni goldfish_sal cuando goldfish_k > 0) y rama elif muerta sin efecto en gim.py.",
+      "evidencia": "fuga/train.py:183-188; fuga/gim.py:747-748",
+      "severidad": "menor"
+    }
+  ],
+  "huella_revisada": "dfea1df46a8cbe180fca",
+  "independencia": "contextual",
+  "objecion_mas_fuerte": {
+    "descripcion": "El prerregistro sellado ensayo/prerregistro_paso5.md no coincide con la huella SHA-256 registrada en .forja/progress.json:23 ni citada en ensayo/paso5_informe.md:4 (167c7407... frente a 3a49190e... en disco, modificado tras el sellado), y adicionalmente kad_forma_estratificado en fuga/ech.py:860-869 produce un IC95 bootstrap [0.01585, 0.06111] sesgado por encima del estimador puntual 0.00522.",
+    "valoracion": "Procede rechazar esta ronda: la alteracion de un archivo criptograficamente sellado viola ensayo/prerregistro_paso5.md:67 y provoca rechazo automatico en forja_cierre.py:246-247, mientras que el sesgo de bootstrap invalida el intervalo reportado en paso5_resultados.json:27-30 y paso5_informe.md:28."
+  },
+  "ronda": 1,
+  "schema_version": 1,
+  "veredicto": "rechazar",
+  "verificaciones_ejecutadas": [
+    {
+      "comando": "python -m compileall -q fuga scripts tests",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m ruff check --target-version py310 --select E,F,W,B --ignore E501 fuga tests scripts",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q tests/test_paso5.py",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q --ignore=tests/test_cadena_final.py",
+      "resultado": "pass"
+    },
+    {
+      "comando": "python -m pytest -p no:dash -q tests/test_cadena_final.py",
+      "resultado": "no_ejecutado"
+    },
+    {
+      "comando": "python scripts/ensayo_paso5.py --datos data/corpus_pd.jsonl --device cuda --out ensayo/paso5_resultados.json",
+      "resultado": "no_ejecutado"
+    }
+  ]
+}

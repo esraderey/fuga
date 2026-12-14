@@ -1,0 +1,72 @@
+{
+  "archivos": {
+    "README.md": "propio_en_alcance",
+    "ensayo/paso5_informe.md": "propio_en_alcance",
+    "ensayo/paso5_resultados.json": "propio_en_alcance",
+    "ensayo/prerregistro_paso5.md": "propio_en_alcance",
+    "fuga/data.py": "propio_en_alcance",
+    "fuga/ech.py": "propio_en_alcance",
+    "fuga/gim.py": "propio_en_alcance",
+    "fuga/smc.py": "propio_en_alcance",
+    "fuga/tokenizer.py": "propio_en_alcance",
+    "fuga/train.py": "propio_en_alcance",
+    "rfc/RFC-FUGA-3.md": "propio_en_alcance",
+    "scripts/analizar_muestras.py": "propio_en_alcance",
+    "scripts/cadena_final.py": "propio_en_alcance",
+    "scripts/ensayo_paso5.py": "propio_en_alcance",
+    "scripts/evaluar_ckpts.py": "propio_en_alcance",
+    "scripts/exportar_hf.py": "propio_en_alcance",
+    "scripts/extraer_pdmx.py": "propio_en_alcance",
+    "scripts/runpod/arranque.sh": "propio_en_alcance",
+    "scripts/runpod/lanzar.py": "propio_en_alcance",
+    "tests/test_paso5.py": "propio_en_alcance"
+  },
+  "argv": [
+    "verificar",
+    "--repo",
+    "d:\\fuga"
+  ],
+  "cambios_propios": [
+    "README.md",
+    "ensayo/paso5_informe.md",
+    "ensayo/paso5_resultados.json",
+    "ensayo/prerregistro_paso5.md",
+    "fuga/data.py",
+    "fuga/ech.py",
+    "fuga/gim.py",
+    "fuga/smc.py",
+    "fuga/tokenizer.py",
+    "fuga/train.py",
+    "rfc/RFC-FUGA-3.md",
+    "scripts/analizar_muestras.py",
+    "scripts/cadena_final.py",
+    "scripts/ensayo_paso5.py",
+    "scripts/evaluar_ckpts.py",
+    "scripts/exportar_hf.py",
+    "scripts/extraer_pdmx.py",
+    "scripts/runpod/arranque.sh",
+    "scripts/runpod/lanzar.py",
+    "tests/test_paso5.py"
+  ],
+  "cwd": "D:\\fuga",
+  "declarados_sin_cambio": [],
+  "enmiendas": [
+    {
+      "autoriza": "director",
+      "ignorar": [],
+      "motivo": "Orden del usuario: ejecutar ensayo Paso 5 en RunPod con vigilancia automatica sin usar memoria local",
+      "permitido": [
+        "scripts/runpod/lanzar.py",
+        "scripts/runpod/arranque.sh"
+      ],
+      "prohibido": [],
+      "sin_base": [],
+      "utc": "2026-12-14T00:51:38Z"
+    }
+  ],
+  "hallazgos": [],
+  "huella_arbol": "89e61ce866e59c310e2c",
+  "no_declarados": [],
+  "schema_version": 2,
+  "violaciones": 0
+}

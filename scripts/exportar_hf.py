@@ -52,7 +52,9 @@ def leer_run(run: str, ckpt: str) -> dict:
         propia = {"val": eleccion["val_completo"][nombre], "test": eleccion.get("test_completo", {}).get(nombre, {})}
         eleccion.setdefault("test_trozos", eleccion.get("test_completo", {}).get("trozos"))
     m = {"args": log.get("args", {}), "parametros": log.get("parametros"), "final": log.get("final", {}),
-         "mejor": log.get("mejor", {}), "val": propia["val"]["bits_por_nota"] if propia else None,
+         "mejor": log.get("mejor", {}), "goldfish": log.get("goldfish"),
+         "compuerta_rfc3": analisis.get("compuerta_rfc3"),
+         "val": propia["val"]["bits_por_nota"] if propia else None,
          "test": propia["test"]["bits_por_nota"] if propia else None,
          "val_trozos": eleccion.get("val_trozos"), "test_trozos": eleccion.get("test_trozos"),
          "device": log.get("device"), "precision": log.get("precision"),
@@ -139,6 +141,16 @@ def ficha(nombre: str, licencia: str, c: ConfigModelo, n_par: int, modo: str, m:
             f"| Piezas en modo mayor | {mu['mayores']} de {mu['n']} | 73 % del corpus |"])
     audios = "\n".join(f'- `{os.path.basename(x)}`' + (f' <audio controls src="muestras/{os.path.basename(x)}"></audio>' if x.endswith(".wav") else "")
                        for x in muestras) or "_(sin muestras adjuntas)_"
+    comp = m.get("compuerta_rfc3")
+    bloque_rfc3 = ""
+    if comp:
+        estado_c = "APROBADA" if comp.get("pasa") else f"RECHAZADA ({', '.join(comp.get('motivos_fallo') or [])})"
+        bloque_rfc3 = (
+            f"\n### Auditoría RFC-FUGA-3\n\n"
+            f"- Compuerta automática `ECH/D7 + GIM`: **{estado_c}** "
+            f"(`λ_max={comp.get('lambda_max_gen')}` frente a umbral `{comp.get('umbral_lambda_alerta')}`, "
+            f"bucles `D7={comp.get('n_bucles_d7')}`, anomalía ECH mediana `{comp.get('anomalia_mediana')}`).\n"
+        )
     return f"""{front}
 
 # {nombre}
@@ -172,7 +184,7 @@ mejor. Referencias del proyecto sobre los mismos conjuntos: FUGA-S a 700 pasos 4
 
 ## Muestras
 
-{bloque_mu}
+{bloque_mu}{bloque_rfc3}
 
 Archivos adjuntos en `muestras/`:
 
@@ -198,8 +210,9 @@ notas = dec.notas()                            # [(inicio, duración, altura MID
 
 ## Datos y licencias
 
-Corpus extraído del corpus de music21 (obras de dominio público) con `scripts/extraer_corpus.py` del proyecto FUGA,
-cuantizado a 12 ticks por negra; partición train/val/test estable por libro de origen.
+Corpus extraído del corpus de dominio público con FUGA (`scripts/extraer_corpus.py` / `scripts/extraer_pdmx.py`),
+cuantizado a 12 ticks por negra; partición train/val/test estable por clúster invariante u origen.
+El resumen de transparencia de entrenamiento compatible con el *EU AI Act* se adjunta en `resumen_eu_ai_act.json` cuando hay datos disponibles.
 
 {tabla_fuentes}
 
@@ -241,10 +254,18 @@ def main(argv=None) -> str:
     ap.add_argument("--dtype", choices=["float32", "bfloat16"], default="float32")
     ap.add_argument("--seleccion", default="", help="seleccion.json de scripts/cadena_final.py (tabla de candidatos en la ficha)")
     ap.add_argument("--commit", default="", help="commit del código con el que se entrenó (procedencia)")
+    ap.add_argument("--exigir_compuerta", action="store_true", help="falla si analisis_muestras.json reporta compuerta_rfc3 rechazada")
     a = ap.parse_args(argv)
     from safetensors.torch import save_file
 
     ck = torch.load(a.ckpt, map_location="cpu", weights_only=False)
+    m = leer_run(a.run, a.ckpt)
+    comp_rfc3 = m.get("compuerta_rfc3")
+    if a.exigir_compuerta:
+        if not isinstance(comp_rfc3, dict):
+            raise RuntimeError("Export abortado: --exigir_compuerta requiere compuerta_rfc3 en analisis_muestras.json")
+        if not comp_rfc3.get("pasa", False):
+            raise RuntimeError(f"Export abortado: compuerta RFC-FUGA-3 rechazada ({comp_rfc3.get('motivos_fallo')})")
     c = ConfigModelo(**ck["config"])
     modelo = Transformer(c)
     modelo.load_state_dict(ck["modelo"])
@@ -254,13 +275,29 @@ def main(argv=None) -> str:
     ruta_pesos = os.path.join(a.out, "model.safetensors")
     save_file(pesos, ruta_pesos, metadata={"format": "pt", "arquitectura": "fuga", "modo": ck["modo"]})
     sha = hashlib.sha256(open(ruta_pesos, "rb").read()).hexdigest()
-    m = leer_run(a.run, a.ckpt)
+    extra_cfg = ck.get("config", {}).get("extra") or {}
+    inst = bool(ck.get("instrumentos", extra_cfg.get("instrumentos", False)))
+    mod = bool(ck.get("modulaciones", extra_cfg.get("modulaciones", False)))
     config = {"arquitectura": ARQUITECTURA, "config": ck["config"], "estilos": ck["estilos"], "modo": ck["modo"],
               "parametros": n_par, "dtype": a.dtype,
               "origen": {"checkpoint": a.ckpt, "paso": m["paso"], "exportado": dt.date.today().isoformat(), "commit": a.commit or None},
               "metricas": {"val_bits_por_nota": m["val"], "test_bits_por_nota": m["test"]},
               "entrenamiento": {k: m["args"].get(k) for k in ("lr", "wd", "dropout", "tokens_por_lote", "pasos", "minutos", "semilla")},
               "sha256_model_safetensors": sha}
+    if inst or mod:
+        config["instrumentos"] = inst
+        config["modulaciones"] = mod
+    if m.get("goldfish") is not None:
+        config["goldfish"] = m["goldfish"]
+    if comp_rfc3 is not None:
+        config["compuerta_rfc3"] = comp_rfc3
+    if a.datos and os.path.exists(a.datos):
+        from fuga.data import cargar
+        from fuga.gim import resumen_contenido_eu_ai_act
+        resumen_eu = resumen_contenido_eu_ai_act(cargar(a.datos), nombre_corpus=a.nombre)
+        with open(os.path.join(a.out, "resumen_eu_ai_act.json"), "w", encoding="utf-8") as fe:
+            json.dump(resumen_eu, fe, indent=2, ensure_ascii=False)
+        config["resumen_eu_ai_act"] = "resumen_eu_ai_act.json"
     with open(os.path.join(a.out, "config.json"), "w", encoding="utf-8") as f:
         json.dump(config, f, indent=1, ensure_ascii=False)
     destino = os.path.join(a.out, "fuga")

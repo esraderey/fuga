@@ -17,7 +17,7 @@ Licencia MIT.
 
 ```bash
 pip install -e ".[corpus,dev]"   # corpus = music21 (extracción y juez tonal); dev = pytest y ruff
-pytest -q                        # 102 tests (en Windows: python -m pytest -p no:dash -q); dos solo corren con CUDA
+pytest -q                        # 110 tests (en Windows: python -m pytest -p no:dash -q); dos solo corren con CUDA
 ```
 
 Requisitos: Python ≥ 3.10, torch ≥ 2.4 (usa `F.rms_norm`), numpy, mido. El paquete, los tests y los scripts corren en
@@ -30,14 +30,14 @@ pero en esta máquina no se ha ejecutado (falta `music21`).
 # corpus de dominio público (music21) → JSONL de notas cuantizadas (12 ticks por negra), orden determinista
 python scripts/extraer_corpus.py --out data/corpus_pd.jsonl --procs 2
 
-# ingestión PDMX / MusicXML (.xml, .musicxml, .mxl) / MIDI (.mid) sin music21, con filtro de licencias y deduplicación por clúster invariante
-python scripts/extraer_pdmx.py --entrada data/pdmx --catalogo data/pdmx/PDMX.csv --deduplicar --out data/pdmx.jsonl
+# ingestión PDMX / MusicXML (.xml, .musicxml, .mxl) / MIDI (.mid) sin music21, con filtro de licencias, cruce protegido PDMX×Lakh y resumen EU AI Act
+python scripts/extraer_pdmx.py --entrada data/pdmx --catalogo data/pdmx/PDMX.csv --protegido data/lakh_comercial.jsonl --deduplicar --resumen_eu_json data/eu_ai_act.json --out data/pdmx.jsonl
 
 # entrenar un brazo: base | eco | fant | base_rel | eco_rel | fant_rel  (eco_rel es el recomendado, ver ensayo/informe.md)
 #   --device auto usa CUDA con bf16 si existe; --precision fp32 lo desactiva; --ckpt ahorra memoria de activaciones
 #   --instrumentos y --modulaciones habilitan el tokenizador v2 (opt-in: PROG_* y KEY_* seccional)
 #   --compile activa torch.compile sobre cubetas fijas (con fallback limpio a eager si falta Triton); --sin_cubetas lo desactiva
-#   --goldfish_k 4 --goldfish_df_max 3 activa la pérdida Goldfish invariante de RFC-FUGA-3
+#   --goldfish_k 4 --goldfish_df_max 3 --goldfish_modo invariante activa la pérdida Goldfish invariante de RFC-FUGA-3 (crudo para ablación)
 #   los brazos de runs/ se entrenaron en CPU: para reproducirlos bit a bit fija --device cpu (la GPU mueve el 3.er decimal)
 python -m fuga.train --datos data/corpus_pd.jsonl --modo eco_rel --preset nano --ctx 512 --pasos 360 \
   --dropout 0.0 --cache cache/eco_rel.pkl --out runs/eco_rel
@@ -67,6 +67,11 @@ python scripts/ensayo_rfc3.py --datos data/corpus_pd.jsonl --out ensayo/rfc3_res
 
 # ensayo pre-registrado Paso 4 (tokenizador v2, partición por clúster, Goldfish invariante y cubetas) → ensayo/paso4_resultados.json
 python scripts/ensayo_paso4.py --datos data/corpus_pd.jsonl --out ensayo/paso4_resultados.json
+
+# ensayo pre-registrado Paso 5 (KAD-forma estratificado, PDMX×Lakh + EU AI Act, E2-1 3 brazos, compuerta RFC-FUGA-3) → ensayo/paso5_resultados.json
+python scripts/ensayo_paso5.py --datos data/corpus_pd.jsonl --out ensayo/paso5_resultados.json
+# también ejecutable en RunPod GPU vigilado:
+python scripts/runpod/lanzar.py crear --plan ensayo_paso5 --gpu l40s --precio_max 1.50 --confirmar
 ```
 
 ## Representación
@@ -114,7 +119,8 @@ corta (`render.a_audio_eventos`). El refinador neuronal de timbre (PxT) se propo
   entrenado en una L40S de RunPod; 3,362 bits por nota en validación y 3,645 en test. Se descarga y genera con
   `python -m fuga.sample --ckpt <carpeta descargada>`.
 - **Paso 4 (datos sin fugas, tokenizador v2 y cubetas/Goldfish)** (`ensayo/paso4_informe.md`): ingestión PDMX/MusicXML/MIDI sin `music21` (`scripts/extraer_pdmx.py`), particionado por `cluster_id` invariante (`tasa_ge_16`: `24,7 % → 7,7 %`, `p95`: `58 → 18`), tokenizador v2 *opt-in* (`--instrumentos`, `--modulaciones`), acolchado por cubetas (`-67,2 %` padding, `3,21×` tok/s en RTX 4060) y pérdida Goldfish invariante (`--goldfish_k`, `--goldfish_df_max`). En el ensayo pre-registrado pasan `KP1`, `KP2` y `KP4`; `KP3` no pasa en `modo="eco"` (altura absoluta sin transferencia inter-tonal a `450` pasos), mientras que el diagnóstico *post hoc* en `eco_rel` muestra una reducción de `λ_media` de `27,8 → 4,9` (`−82,5 %`) y `DER(h=24)` al `0 %`.
-- **Pendiente para producción**: corrida de preentrenamiento GPU a escala sobre PDMX + Lakh con `eco_rel` + v2 + Goldfish invariante (`E2-1` completo), estratificación de `KAD-forma` y el refinador PxT de RFC-FUGA-2.
+- **Paso 5 (cierre RFC-FUGA-3 y Cadena Final v2)** (`ensayo/paso5_informe.md`): `KAD-forma` estratificado (`−93,35 %` de falso positivo por sesgo de género `R4`, `IC95 [-0,0123, 0,0235]`), cruce protegido `PDMX × Lakh` + resumen *EU AI Act* (`100 %` detección / `100 %` especificidad), ensayo GPU `E2-1` en RunPod `NVIDIA L40S` (`goldfish_invariante` frente a `crudo`: `DER(16)` `0,1875` vs `0,6875`, `DER(24)` `0,0625` vs `0,5625`, `λ_media` `10,63` vs `26,31`), y compuerta automática `ECH/D7 + GIM` (`--exigir_compuerta` en `analizar_muestras`, `cadena_final` y `exportar_hf`). Pasan `K5-2` y `K5-4`; `K5-1` no pasa únicamente en coherencia estricta `≥ 0,99` (`0,9622` por *ritardando* cuadrático bajo alineación lineal por compás) y `K5-3` cumple `3/3` criterios de memorización pero no pasa el tope estrecho `Δval(C−B) ≤ 0,15` (`+0,234` sobre `24` piezas `val`, con `Δval(C−A) = +0,300 ≤ 0,50`).
+- **Pendiente**: corrida de preentrenamiento GPU a escala completa sobre PDMX + Lakh limpio con `eco_rel` + v2 + Goldfish invariante y el refinador PxT de RFC-FUGA-2.
 
 ## Documentos
 

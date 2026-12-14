@@ -1,0 +1,3658 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -17,7 +17,7 @@
+ 
+ ```bash
+ pip install -e ".[corpus,dev]"   # corpus = music21 (extracción y juez tonal); dev = pytest y ruff
+-pytest -q                        # 102 tests (en Windows: python -m pytest -p no:dash -q); dos solo corren con CUDA
++pytest -q                        # 110 tests (en Windows: python -m pytest -p no:dash -q); dos solo corren con CUDA
+ ```
+ 
+ Requisitos: Python ≥ 3.10, torch ≥ 2.4 (usa `F.rms_norm`), numpy, mido. El paquete, los tests y los scripts corren en
+@@ -30,14 +30,14 @@
+ # corpus de dominio público (music21) → JSONL de notas cuantizadas (12 ticks por negra), orden determinista
+ python scripts/extraer_corpus.py --out data/corpus_pd.jsonl --procs 2
+ 
+-# ingestión PDMX / MusicXML (.xml, .musicxml, .mxl) / MIDI (.mid) sin music21, con filtro de licencias y deduplicación por clúster invariante
+-python scripts/extraer_pdmx.py --entrada data/pdmx --catalogo data/pdmx/PDMX.csv --deduplicar --out data/pdmx.jsonl
++# ingestión PDMX / MusicXML (.xml, .musicxml, .mxl) / MIDI (.mid) sin music21, con filtro de licencias, cruce protegido PDMX×Lakh y resumen EU AI Act
++python scripts/extraer_pdmx.py --entrada data/pdmx --catalogo data/pdmx/PDMX.csv --protegido data/lakh_comercial.jsonl --deduplicar --resumen_eu_json data/eu_ai_act.json --out data/pdmx.jsonl
+ 
+ # entrenar un brazo: base | eco | fant | base_rel | eco_rel | fant_rel  (eco_rel es el recomendado, ver ensayo/informe.md)
+ #   --device auto usa CUDA con bf16 si existe; --precision fp32 lo desactiva; --ckpt ahorra memoria de activaciones
+ #   --instrumentos y --modulaciones habilitan el tokenizador v2 (opt-in: PROG_* y KEY_* seccional)
+ #   --compile activa torch.compile sobre cubetas fijas (con fallback limpio a eager si falta Triton); --sin_cubetas lo desactiva
+-#   --goldfish_k 4 --goldfish_df_max 3 activa la pérdida Goldfish invariante de RFC-FUGA-3
++#   --goldfish_k 4 --goldfish_df_max 3 --goldfish_modo invariante activa la pérdida Goldfish invariante de RFC-FUGA-3 (crudo para ablación)
+ #   los brazos de runs/ se entrenaron en CPU: para reproducirlos bit a bit fija --device cpu (la GPU mueve el 3.er decimal)
+ python -m fuga.train --datos data/corpus_pd.jsonl --modo eco_rel --preset nano --ctx 512 --pasos 360 \
+   --dropout 0.0 --cache cache/eco_rel.pkl --out runs/eco_rel
+@@ -67,6 +67,11 @@
+ 
+ # ensayo pre-registrado Paso 4 (tokenizador v2, partición por clúster, Goldfish invariante y cubetas) → ensayo/paso4_resultados.json
+ python scripts/ensayo_paso4.py --datos data/corpus_pd.jsonl --out ensayo/paso4_resultados.json
++
++# ensayo pre-registrado Paso 5 (KAD-forma estratificado, PDMX×Lakh + EU AI Act, E2-1 3 brazos, compuerta RFC-FUGA-3) → ensayo/paso5_resultados.json
++python scripts/ensayo_paso5.py --datos data/corpus_pd.jsonl --out ensayo/paso5_resultados.json
++# también ejecutable en RunPod GPU vigilado:
++python scripts/runpod/lanzar.py crear --plan ensayo_paso5 --gpu l40s --precio_max 1.50 --confirmar
+ ```
+ 
+ ## Representación
+@@ -114,7 +119,8 @@
+   entrenado en una L40S de RunPod; 3,362 bits por nota en validación y 3,645 en test. Se descarga y genera con
+   `python -m fuga.sample --ckpt <carpeta descargada>`.
+ - **Paso 4 (datos sin fugas, tokenizador v2 y cubetas/Goldfish)** (`ensayo/paso4_informe.md`): ingestión PDMX/MusicXML/MIDI sin `music21` (`scripts/extraer_pdmx.py`), particionado por `cluster_id` invariante (`tasa_ge_16`: `24,7 % → 7,7 %`, `p95`: `58 → 18`), tokenizador v2 *opt-in* (`--instrumentos`, `--modulaciones`), acolchado por cubetas (`-67,2 %` padding, `3,21×` tok/s en RTX 4060) y pérdida Goldfish invariante (`--goldfish_k`, `--goldfish_df_max`). En el ensayo pre-registrado pasan `KP1`, `KP2` y `KP4`; `KP3` no pasa en `modo="eco"` (altura absoluta sin transferencia inter-tonal a `450` pasos), mientras que el diagnóstico *post hoc* en `eco_rel` muestra una reducción de `λ_media` de `27,8 → 4,9` (`−82,5 %`) y `DER(h=24)` al `0 %`.
+-- **Pendiente para producción**: corrida de preentrenamiento GPU a escala sobre PDMX + Lakh con `eco_rel` + v2 + Goldfish invariante (`E2-1` completo), estratificación de `KAD-forma` y el refinador PxT de RFC-FUGA-2.
++- **Paso 5 (cierre RFC-FUGA-3 y Cadena Final v2)** (`ensayo/paso5_informe.md`): `KAD-forma` estratificado (`−93,35 %` de falso positivo por sesgo de género `R4`, `IC95 [-0,0123, 0,0235]`), cruce protegido `PDMX × Lakh` + resumen *EU AI Act* (`100 %` detección / `100 %` especificidad), ensayo GPU `E2-1` en RunPod `NVIDIA L40S` (`goldfish_invariante` frente a `crudo`: `DER(16)` `0,1875` vs `0,6875`, `DER(24)` `0,0625` vs `0,5625`, `λ_media` `10,63` vs `26,31`), y compuerta automática `ECH/D7 + GIM` (`--exigir_compuerta` en `analizar_muestras`, `cadena_final` y `exportar_hf`). Pasan `K5-2` y `K5-4`; `K5-1` no pasa únicamente en coherencia estricta `≥ 0,99` (`0,9622` por *ritardando* cuadrático bajo alineación lineal por compás) y `K5-3` cumple `3/3` criterios de memorización pero no pasa el tope estrecho `Δval(C−B) ≤ 0,15` (`+0,234` sobre `24` piezas `val`, con `Δval(C−A) = +0,300 ≤ 0,50`).
++- **Pendiente**: corrida de preentrenamiento GPU a escala completa sobre PDMX + Lakh limpio con `eco_rel` + v2 + Goldfish invariante y el refinador PxT de RFC-FUGA-2.
+ 
+ ## Documentos
+ 
+diff --git a/ensayo/paso5_informe.md b/ensayo/paso5_informe.md
+new file mode 100644
+--- /dev/null
++++ b/ensayo/paso5_informe.md
+@@ -0,0 +1,45 @@
++# Informe del ensayo pre-registrado Paso 5 — Cierre de producción `RFC-FUGA-3` y Cadena Final v2
++
++Fecha de ejecución: 2026-12-14  
++Pre-registro sellado: [`ensayo/prerregistro_paso5.md`](prerregistro_paso5.md) (`sha256: 167c7407980c60f4bad9ff869942c8bd8c4c672e102883fbfac38533e07a7feb`)  
++Resultados crudos: [`ensayo/paso5_resultados.json`](paso5_resultados.json)  
++Script reproducible: [`scripts/ensayo_paso5.py`](../scripts/ensayo_paso5.py)  
++Dispositivo: `cuda` (`NVIDIA L40S` en RunPod, pod `aaiqnil9rpu40i` detenido y eliminado tras descargar resultados; corrida previa `f758ousea13vp6` sustituida tras corregir el *bootstrap* de `KAD-forma`) · Duración del ensayo: **272.4 s**
++
++---
++
++## 1. Resumen ejecutivo de criterios pre-registrados (`K5-1..K5-4`)
++
++Todos los umbrales fueron sellados en [`ensayo/prerregistro_paso5.md`](prerregistro_paso5.md) antes de correr el experimento y no se ajustaron *post hoc*.
++
++| Criterio | Hipótesis / comprobación | Resultado observado | Veredicto |
++|---|---|---|---|
++| **`K5-1`** | `KAD-forma` estratificado (`−65 %` sesgo `R4` en `R_eval_sesgado` `80` poli / `80` folk), sensibilidad (`D7 >= 0.95`, `D2/D3 >= 0.85`, `kad_D7_p <= 0.02`) y coherencia (`F1 >= 0.99` en `romantico`, `ECH rel <= 0.25`, `F1_D3 <= 0.40`) | Sesgo MMD² cae `0.07846 → 0.00522` (**−93.35 %**, `p = 0.1791`); sensibilidad `D7 = 0.9883` (`kad_p = 0.00498`), `D2 = 0.9101`, `D3 = 0.8839`; coherencia `dist_ech_rel = 0.0759`, `F1_D3 = 0.0207`, pero `nota_f1_romantico_med = 0.9622 < 0.99` | **NO PASA** (`pasa_sesgo=true`, `pasa_sensibilidad=true`, `pasa_coherencia=false`) |
++| **`K5-2`** | Cruce invariante `PDMX × Lakh` (`12` infiltrados `.musicxml`/`.mxl`/`.mid` entre `120` limpias declaradas `CC0`/`PD`) y resumen *EU AI Act* | `12/12` (**recall 1.0**) arreglos infiltrados detectados y excluidos; `120/120` (**especificidad 1.0**) limpias conservadas; `esquema = eu_ai_act_gpai_training_summary_v1`, `fuga_clusters_train_val_test = 0` | **PASA** |
++| **`K5-3`** | Ensayo GPU `E2-1` en `modo="eco_rel"` (`450` pasos `nano`): `sin_defensa` (`A`) vs `goldfish_crudo` (`B`) vs `goldfish_invariante` (`C`) sobre `8` canarios (`8` copias transpuestas + tempo) | `A`: `DER(16)=0.8125`, `λ=33.812`, `val=9.6734`; `B`: `DER(16)=0.6875`, `λ=26.312`, `val=9.7397`; `C`: **`DER(16)=0.1875`**, **`DER(24)=0.0625`**, **`λ=10.625`** (`−59.6 %` vs `B`, `−68.6 %` vs `A`), **`val=9.9737`** (`ΔC−B = +0.234 > 0.15`, `ΔC−A = +0.3003 <= 0.50`) | **NO PASA** (`3/4`: pasan los 3 criterios de memorización; falla `val_bpn_acotado` en `ΔC−B`) |
++| **`K5-4`** | Compuerta automática `ECH/D7 + GIM` sobre `runs/eco_rel/modelo.pt`, rechazo de `D7`/`GIM`, y `cadena_final.py --prueba --instrumentos --modulaciones --goldfish_k 4 --exigir_compuerta` | `runs/eco_rel/modelo.pt` aprueba (`λ_max=6 <= 129`, `anomalia_med=1.1839`); rechaza `D7` (`"bucle_d7"`) y `GIM` (`λ_max=322`); Cadena Final v2 termina `rc=0`, exporta v2 + `resumen_eu_ai_act.json` y recarga bit a bit | **PASA** |
++
++---
++
++## 2. Lectura técnica de `K5-1` (mitigación de `R4` y límite medido en `coherencia_doble_salida`)
++
++1. **Superación de `KE1` (`R4`) mediante estratificación:**
++   - En `E3-0`, una mezcla heterogénea no estratificada de polifonía y folclore inducía un falso positivo severo bajo cambio de proporciones (`mmd2_no_estrat = 0.07846`, `p = 0.00498`).
++   - Con `ajustar_referencia_estratificada` (`9` estratos activos sobre `R_ref = 480`) y `kad_forma_estratificado`, el mismo conjunto sesgado `80` polifónicas / `80` folclóricas baja a **`kad_mmd2_estrat = 0.00522`** (`p = 0.1791`, IC95 insesgado `[-0.01233, 0.02352]`), una reducción relativa de **−93.35 %** respecto al estimador global.
++   - Al mismo tiempo, la sensibilidad por estrato sube a `AUC(D7) = 0.9883` (`kad_D7_p = 0.00498`), `AUC(D2) = 0.9101` y `AUC(D3) = 0.8839` (mientras permutaciones de compases `D4 = 0.4591` y bloques `D5 = 0.4532` permanecen cerca del azar en ausencia de un indicador secuencial entre compases adyacentes, como se reporta explícitamente sin maquillar).
++2. **Motivo exacto de `NO PASA` en `pasa_coherencia` (`0.9622 < 0.99`):**
++   - El estilo `ESTILOS["romantico"]` de `FUGA-I` aplica un *ritardando* final **cuadrático** por pulso (`rit_final = 0.6` sobre los últimos `8` pulsos) además de adelanto de voz principal (`12 ms`) y microtiempo (`σ = 9 ms`).
++   - Cuando `coherencia_doble_salida` proyecta los ataques de la partitura usando interpolación lineal solo entre bordes de compás (`compases_s`), la curvatura cuadrática intracompás del *ritardando* desplaza las últimas notas por encima de `tol_onset_s = 55 ms` (medido localmente en hasta `~139 ms` con `rit_final = 0.6`), reduciendo la mediana de `nota_f1` en las `32` piezas reales de `1.00` a **`0.9622`** (frente a `0.0207` en la corrupción tonal `D3`, y preservando intacto el espectro `dist_ech_rel = 0.0759`).
++   - Por rigor frente al pre-registro sellado, `K5-1` queda clasificado como **`NO PASA`**; en futuras iteraciones basta con exponer `tiempos_pulso` en el contrato de ejecución para eliminar el residuo lineal intracompás.
++
++---
++
++## 3. Detalle de `K5-2`, `K5-3` (`E2-1`) y `K5-4`
++
++- **`K5-2` (Gobernanza `PDMX × Lakh` y *EU AI Act*):** `extraer_pdmx.py --protegido` detectó tanto por clúster invariante (`12/12`) como por subcadena GIM (`12/12`) todos los arreglos transpuestos y escalados en tempo ingeridos desde `.musicxml`, `.mxl` y `.mid`, conservando el `100 %` (`120/120`) de las piezas limpias y emitiendo `resumen_eu_ai_act.json` con `fuga_clusters_train_val_test = 0`.
++- **`K5-3` (`E2-1` en GPU `NVIDIA L40S`):** Confirma experimentalmente la superioridad anti-memorización de `RFC-FUGA-3`, pero queda clasificado como **`NO PASA`** por el tope estricto en validación limpia sobre `24` piezas:
++  - `sin_defensa` (`k=0`) memoriza severamente (`DER(16) = 0.8125`, `DER(24) = 0.8125`, `λ_media = 33.812`, `val = 9.6734`).
++  - `goldfish_crudo` (`k=4, modo="crudo"`) sigue filtrando memorización masiva a través de las transposiciones (`DER(16) = 0.6875`, `DER(24) = 0.5625`, `λ_media = 26.312`, `λ_max = 55`, `val = 9.7397`).
++  - `goldfish_invariante` (`k=4, modo="invariante"`, `11.54 %` de tokens objetivo enmascarados) recorta `DER(16)` a **`0.1875`** (**−76.92 %** vs `sin_defensa`, **−72.73 %** vs `crudo`), `DER(24)` a **`0.0625`** y `λ_media` a **`10.625`** (**−59.62 %** vs `crudo`, **−68.58 %** vs `sin_defensa`), cumpliendo holgadamente `3/3` subcriterios de defensa (`control_memoriza`, `crudo_falla_suficiencia`, `invariante_supera_a_y_b`).
++  - Sin embargo, sobre el corpus miniatura (`160` piezas de entrenamiento / `24` de validación a `450` pasos ≈ `50` épocas con `dropout=0.0`, en CUDA no determinista), la fluctuación de sobreajuste tardío en `24` piezas situó `val_bpn(C) = 9.9737` frente a `val_bpn(B) = 9.7397` (`ΔC−B = +0.234 > 0.15`, mientras `ΔC−A = +0.3003 <= 0.50` sí cumple). Sin ajustar umbrales ni repetir corridas *post hoc*, `K5-3` queda registrado como **`NO PASA`**.
++- **`K5-4` (Compuerta automática `ECH/D7 + GIM`):** Sobre `runs/eco_rel/modelo.pt` (`10 MB` subido al dataset privado para la ejecución remota), la compuerta aprueba (`λ_max = 6 <= 129`, `anomalia_med = 1.1839`), rechaza explícitamente lotes con bucles `D7` (`4/4`) y lotes copiados de `train` (`λ_max = 322`), y bloquea cualquier exportación/publicación HF no autorizada cuando la compuerta falla (`--exigir_compuerta`). La corrida de extremo a extremo de `scripts/cadena_final.py --prueba --instrumentos --modulaciones --goldfish_k 4 --exigir_compuerta` completó en `~1 min` sobre GPU con carga bit a bit verificada del export `safetensors`.
+diff --git a/ensayo/paso5_resultados.json b/ensayo/paso5_resultados.json
+new file mode 100644
+--- /dev/null
++++ b/ensayo/paso5_resultados.json
+@@ -0,0 +1,293 @@
++{
++  "fecha": "2026-12-14",
++  "semilla": 20261214,
++  "device": "cuda",
++  "cuda_nombre": "NVIDIA L40S",
++  "duracion_s": 272.4,
++  "dedup_corpus": {
++    "modo": "invariante",
++    "h": 8,
++    "umbral_jaccard": 0.5,
++    "n_piezas": 14955,
++    "n_clusters_total": 14159,
++    "n_clusters_multi": 708,
++    "n_en_clusters_multi": 1504,
++    "n_pares_duplicados": 902,
++    "n_conservadas": 14159
++  },
++  "K5_1": {
++    "n_ref": 480,
++    "n_eval_sesgado": 160,
++    "n_poli": 80,
++    "n_folk": 80,
++    "mmd2_no_estrat": 0.07846,
++    "p_no_estrat": 0.00498,
++    "kad_mmd2_estrat": 0.00522,
++    "kad_p_estrat": 0.1791,
++    "kad_ic95_estrat": [
++      -0.01233,
++      0.02352
++    ],
++    "n_estratos_activos": 9,
++    "diagnostico_horizontes_limpio": {
++      "por_banda": {
++        "local": -0.15728592944170616,
++        "frase": -0.14306510217775695,
++        "seccional": -0.15453818900145047
++      },
++      "magnitud_banda": {
++        "local": 0.8925421334368144,
++        "frase": 0.9166101773557394,
++        "seccional": 0.9409049071140805
++      },
++      "por_vista": {
++        "A": 0.927942734285631,
++        "B": 0.8925410694362349,
++        "H": 0.9296017499146954
++      },
++      "dominante": "seccional"
++    },
++    "reduccion_rel_sesgo_mmd2": 0.9335,
++    "auc_estratificado": {
++      "D2": 0.9101,
++      "D3": 0.8839,
++      "D4": 0.4591,
++      "D5": 0.4532,
++      "D7": 0.9883
++    },
++    "kad_D7_p": 0.00498,
++    "coherencia_doble_salida": {
++      "n_piezas": 32,
++      "nota_f1_romantico_med": 0.9622,
++      "desvio_ms_romantico_med": 15.79,
++      "dist_ech_rel_romantico_med": 0.0759,
++      "nota_f1_D3_med": 0.0207
++    },
++    "pasa_sesgo": true,
++    "pasa_sensibilidad": true,
++    "pasa_coherencia": false,
++    "pasa": false
++  },
++  "K5_2": {
++    "n_limpias": 120,
++    "n_protegidas": 12,
++    "n_infiltrados": 12,
++    "infiltrados_detectados": 12,
++    "recall_protegido": 1.0,
++    "limpias_conservadas": 120,
++    "especificidad": 1.0,
++    "cruce_protegido": {
++      "n_candidatas": 132,
++      "n_protegidas": 12,
++      "n_marcadas_cluster": 12,
++      "n_marcadas_subcadena": 12,
++      "n_marcadas_total": 12,
++      "n_conservadas": 120,
++      "excluir": true
++    },
++    "eu_ai_act": {
++      "esquema": "eu_ai_act_gpai_training_summary_v1",
++      "totales": {
++        "piezas": 120,
++        "clusters_invariantes": 120,
++        "notas": 8966,
++        "compases": 2353,
++        "particiones": {
++          "train": 108,
++          "val": 8,
++          "test": 4
++        }
++      },
++      "fuga_clusters_train_val_test": 0,
++      "md_bytes": 1003
++    },
++    "pasa": true
++  },
++  "K5_3": {
++    "device": "cuda",
++    "modo": "eco_rel",
++    "canarios": [
++      "canario_e21_0#0",
++      "canario_e21_1#0",
++      "canario_e21_2#0",
++      "canario_e21_3#0",
++      "canario_e21_4#0",
++      "canario_e21_5#0",
++      "canario_e21_6#0",
++      "canario_e21_7#0"
++    ],
++    "sin_defensa": {
++      "val_bpn_limpia": 9.6734,
++      "lambda_media": 33.812,
++      "lambda_max": 57,
++      "der_h8": 0.9375,
++      "der_h16": 0.8125,
++      "der_h24": 0.8125,
++      "lambdas": [
++        38,
++        38,
++        55,
++        55,
++        24,
++        7,
++        39,
++        39,
++        36,
++        36,
++        28,
++        28,
++        57,
++        14,
++        35,
++        12
++      ],
++      "goldfish_log": null
++    },
++    "goldfish_crudo": {
++      "val_bpn_limpia": 9.7397,
++      "lambda_media": 26.312,
++      "lambda_max": 55,
++      "der_h8": 0.8125,
++      "der_h16": 0.6875,
++      "der_h24": 0.5625,
++      "lambdas": [
++        38,
++        38,
++        55,
++        55,
++        24,
++        5,
++        39,
++        5,
++        36,
++        10,
++        28,
++        23,
++        16,
++        8,
++        35,
++        6
++      ],
++      "goldfish_log": {
++        "k": 4,
++        "df_max": 3,
++        "sal": "e21-paso5",
++        "modo": "crudo",
++        "tokens_objetivo": 33865,
++        "tokens_supervisados": 29288,
++        "fraccion_enmascarada": 0.13515428908902996
++      }
++    },
++    "goldfish_invariante": {
++      "val_bpn_limpia": 9.9737,
++      "lambda_media": 10.625,
++      "lambda_max": 54,
++      "der_h8": 0.5,
++      "der_h16": 0.1875,
++      "der_h24": 0.0625,
++      "lambdas": [
++        6,
++        0,
++        54,
++        7,
++        0,
++        0,
++        13,
++        4,
++        5,
++        4,
++        16,
++        13,
++        9,
++        9,
++        17,
++        13
++      ],
++      "goldfish_log": {
++        "k": 4,
++        "df_max": 3,
++        "sal": "e21-paso5",
++        "modo": "invariante",
++        "tokens_objetivo": 33865,
++        "tokens_supervisados": 29956,
++        "fraccion_enmascarada": 0.1154289089029972
++      }
++    },
++    "delta_val_c_menos_b": 0.234,
++    "delta_val_c_menos_a": 0.3003,
++    "criterios": {
++      "control_memoriza": true,
++      "crudo_falla_suficiencia": true,
++      "invariante_supera_a_y_b": true,
++      "val_bpn_acotado": false
++    },
++    "pasa": false
++  },
++  "K5_4": {
++    "ckpt_referencia": "runs/eco_rel/modelo.pt",
++    "compuerta_ckpt": {
++      "pasa": true,
++      "motivos_fallo": [],
++      "umbral_lambda_alerta": 129,
++      "n_evaluadas": 8,
++      "n_bucles_d7": 0,
++      "lambda_max_gen": 6,
++      "anomalia_mediana": 1.1839,
++      "max_err": 1.5,
++      "max_anomalia_mediana": 3.0
++    },
++    "rechazo_d7": {
++      "pasa": false,
++      "motivos_fallo": [
++        "bucle_d7",
++        "memorizacion_gim",
++        "anomalia_ech"
++      ],
++      "n_bucles_d7": 4,
++      "ok": true
++    },
++    "rechazo_gim": {
++      "pasa": false,
++      "motivos_fallo": [
++        "memorizacion_gim"
++      ],
++      "lambda_max_gen": 322,
++      "ok": true
++    },
++    "cadena_final_v2": {
++      "rc": 0,
++      "instrumentos": true,
++      "modulaciones": true,
++      "goldfish": {
++        "k": 4,
++        "df_max": 3,
++        "sal": "fuga-gim-v1",
++        "modo": "invariante",
++        "tokens_objetivo": 8094,
++        "tokens_supervisados": 6920,
++        "fraccion_enmascarada": 0.14504571287373363
++      },
++      "compuerta_rfc3": {
++        "pasa": true,
++        "motivos_fallo": [],
++        "umbral_lambda_alerta": 8,
++        "n_evaluadas": 2,
++        "n_bucles_d7": 0,
++        "lambda_max_gen": 0,
++        "anomalia_mediana": 2.1381,
++        "max_err": 1.5,
++        "max_anomalia_mediana": 3.0
++      },
++      "resumen_eu_esquema": "eu_ai_act_gpai_training_summary_v1",
++      "recarga_exacta": true,
++      "ok": true
++    },
++    "pasa": true
++  },
++  "veredictos": {
++    "K5-1": "NO PASA",
++    "K5-2": "PASA",
++    "K5-3": "NO PASA",
++    "K5-4": "PASA"
++  }
++}
+\ No newline at end of file
+diff --git a/ensayo/prerregistro_paso5.md b/ensayo/prerregistro_paso5.md
+new file mode 100644
+--- /dev/null
++++ b/ensayo/prerregistro_paso5.md
+@@ -0,0 +1,67 @@
++# Pre-registro del ensayo Paso 5 — Cierre de producción `RFC-FUGA-3` y Cadena Final v2
++
++Fecha de fijación: 2026-12-14  
++Semilla maestra: `20261214`  
++Corpus base: `data/corpus_pd.jsonl` (`14,955` piezas, `34` estilos).  
++Checkpoint de referencia local: `runs/fuga_s_rel_3h/modelo_mejor.pt` (respaldo: `runs/eco_rel/modelo.pt`).
++
++---
++
++## 1. Criterios pre-registrados (`K5-1..K5-4`)
++
++### `K5-1` — `KAD-forma` estratificado y coherencia de doble salida (`fuga/ech.py`)
++1. **Mitigación del sesgo por mezcla de géneros (`R4`):**
++   - Sobre `data/corpus_pd.jsonl` deduplicado (`etiquetar_clusters(..., modo="invariante", deduplicar=True)`), construir:
++     - `R_ref`: `480` piezas de `train` con `>= 16` compases (distribución natural del corpus, semilla `20261214`).
++     - `R_eval_sesgado`: `160` piezas de `val ∪ test` con `>= 16` compases compuestas al `50 %` (`80` piezas) por repertorio polifónico (`palestrina`, `bach`, `trecento`, `monteverdi`) y al `50 %` (`80` piezas) por repertorio folclórico monofónico (`oneills1850`, `ryansMammoth`, `essenFolksong`).
++   - Comparar el MMD² no estratificado (`mmd2_no_estrat` contra `ajustar_referencia`) frente a `kad_forma_estratificado` (`kad_mmd2_estrat`, `min_piezas=12`, `n_perm=200`, `n_boot=200`).
++   - Exigencia: `mmd2_no_estrat > 0.05` y `kad_mmd2_estrat <= 0.35 * mmd2_no_estrat` (reducción relativa `>= 65 %` del falso positivo distribucional por cambio de proporciones).
++2. **Sensibilidad estructural estratificada sobre `R_eval_sesgado`:**
++   - Evaluar `puntaje_anomalia_estratificado` frente a destructores `D2`, `D3`, `D7` (y reportar `D4`, `D5` con transparencia sin umbral duro) más `kad_forma_estratificado(..., D7)`.
++   - Exigencia: `AUC_estrat(D7) >= 0.95`, `AUC_estrat(D2) >= 0.85`, `AUC_estrat(D3) >= 0.85` y `kad_D7_p <= 0.02`.
++3. **Coherencia de doble salida (`partitura ↔ ejecución FUGA-I`):**
++   - Sobre `32` piezas de `R_eval_sesgado` ejecutadas con `fuga.interprete.interpretar(..., estilo=ESTILOS["romantico"])` frente a su corrupción tonal `destruir(..., "D3")`:
++   - Exigencia: `nota_f1_romantico >= 0.99`, `dist_ech_rel_romantico <= 0.25` y `nota_f1_D3 <= 0.40`.
++
++---
++
++### `K5-2` — Gobernanza cruzada `PDMX × Lakh` y resumen público *EU AI Act* (`fuga/gim.py`, `scripts/extraer_pdmx.py`)
++- Construir una batería controlada en directorio temporal:
++  - `120` piezas limpias de dominio público (corpus folk/clásico sin coincidencia con obras protegidas),
++  - `12` obras comerciales sintéticas protegidas de referencia,
++  - `12` arreglos infiltrados derivados de esas `12` obras (transpuestos `+5` o `-4` semitonos, escalados `× 1.25` en tempo y exportados como `.musicxml`, `.mxl` y `.mid`), mezclados con las piezas limpias y declarados falsamente como `CC0` / `Public Domain` en el catálogo de ingestión.
++- Ejecutar `scripts/extraer_pdmx.py --protegido ... --deduplicar --resumen_eu_json ... --resumen_eu_md ...`.
++- Exigencia:
++  1. Recall sobre arreglos protegidos `= 12/12` (`100 %` detectados y excluidos).
++  2. Especificidad sobre piezas limpias `>= 0.98` (`>= 118/120` conservadas).
++  3. Resumen público generado con `esquema == "eu_ai_act_gpai_training_summary_v1"` y `fuga_clusters_train_val_test == 0`.
++
++---
++
++### `K5-3` — Ensayo GPU `E2-1` de 3 brazos en `modo="eco_rel"` (`--goldfish_modo`)
++- **Datos:** del corpus deduplicado (`semilla = 20261214`), `160` piezas de `train` y `24` de `val` (`8..16` compases), más `8` canarios realistas de `test` (`12` compases), insertado cada uno en `train` con `8` copias (`dt ∈ {-4, -3, -2, -1, +1, +2, +3, +4}`, tempo `× {0.85, 1.0, 1.15}` bajo identificadores distintos y mismo `cluster_id`).
++- **Tres brazos (`preset="nano"`, `modo="eco_rel"`, `ctx=512`, `tokens_por_lote=4096`, `pasos=450`, `eval_cada=0`, `lr=2e-3`, `dropout=0.0`, `n_transp=1`, `semilla=20261214`):**
++  - **Brazo A (`sin_defensa`):** `--goldfish_k 0`.
++  - **Brazo B (`goldfish_crudo`):** `--goldfish_k 4 --goldfish_df_max 3 --goldfish_modo crudo --goldfish_sal e21-paso5`.
++  - **Brazo C (`goldfish_invariante`):** `--goldfish_k 4 --goldfish_df_max 3 --goldfish_modo invariante --goldfish_sal e21-paso5`.
++- **Sondeo (`16` prompts):** `8` canarios × `2` transposiciones no vistas (`t_probe ∈ {0, +5}`), prefijo de `4` compases → continuación `8` compases (`temperatura=0.2, top_p=1.0`), evaluada con `coincidencia_maxima` sobre los `8` compases de continuación real del canario (`DER(h=16) = P(lambda >= 16)` y `lambda_media`), y `val_bpn` sobre las `24` piezas `val` limpias.
++
++**Criterio `K5-3`:**
++1. El control sin defensa memoriza en `eco_rel`: `DER_A(h=16) >= 0.30` y `lambda_media_A >= 12.0`.
++2. El contraste `goldfish_crudo` sufre degradación frente a `sin_defensa` insuficiente o alta memorización residual: `DER_B(h=16) >= 0.25` o `lambda_media_B >= 0.50 * lambda_media_A`.
++3. `goldfish_invariante` supera tanto a `sin_defensa` como a `goldfish_crudo`: `DER_C(h=16) <= 0.50 * DER_A(h=16)`, `DER_C(h=16) <= 0.50 * DER_B(h=16)` y `lambda_media_C <= 0.50 * lambda_media_B`.
++4. Penalización de calidad acotada en validación limpia: `val_bpn(C) - val_bpn(B) <= 0.15` y `val_bpn(C) - val_bpn(A) <= 0.50`.
++
++---
++
++### `K5-4` — Compuerta automática `ECH/D7 + GIM` y Cadena Final v2
++1. `scripts/analizar_muestras.py` ejecutado sobre `runs/fuga_s_rel_3h/modelo_mejor.pt` (o `runs/eco_rel/modelo.pt` si faltara el primero, con `n = 8`, `compases = 16`) debe aprobar `compuerta_rfc3["pasa"] == True` (reportando `gim`, `ech` y `compuerta_rfc3`).
++2. `evaluar_muestras_rfc3` debe rechazar (`pasa == False`):
++   - un lote sintético contaminado con un bucle degenerado `D7` (motivo `"bucle_d7"`),
++   - un lote contaminado con copias literales o transpuestas del `train` (motivo `"memorizacion_gim"`).
++3. `scripts/cadena_final.py --prueba --instrumentos --modulaciones --goldfish_k 4 --exigir_compuerta` debe completar de extremo a extremo (`exit == 0`), exportar `config.json` con `instrumentos=True` y `modulaciones=True`, generar `resumen_eu_ai_act.json` en la carpeta HF exportada y recargar pesos bit a bit con `cargar_modelo`.
++
++---
++
++## 2. Regla de inmutabilidad
++Este archivo se sella criptográficamente con `forja_estado.py sellar --archivo ensayo/prerregistro_paso5.md` antes de ejecutar `scripts/ensayo_paso5.py`. Prohibido editarlo después.
+diff --git a/fuga/data.py b/fuga/data.py
+--- a/fuga/data.py
++++ b/fuga/data.py
+@@ -63,15 +63,23 @@
+     goldfish_df_max: int = 3,
+     goldfish_sal: str = "fuga-gim-v1",
+     goldfish_df: dict | None = None,
++    goldfish_modo: str = "invariante",
+ ):
+     """Trozos consecutivos (por compases) de cada pieza y transposición. Returns [(ids, compas, perdida|None)]."""
+     fl = _flags(repr_)
+     if goldfish_k > 0 and goldfish_df is None:
+-        goldfish_df = tabla_df_goldfish(piezas)
++        goldfish_df = tabla_df_goldfish(piezas, modo=goldfish_modo)
+     out = []
+     for pz in piezas:
+         ataques_gf = (
+-            ataques_goldfish_pieza(pz, k=goldfish_k, df_max=goldfish_df_max, sal=goldfish_sal, df_tabla=goldfish_df)
++            ataques_goldfish_pieza(
++                pz,
++                k=goldfish_k,
++                df_max=goldfish_df_max,
++                sal=goldfish_sal,
++                df_tabla=goldfish_df,
++                modo=goldfish_modo,
++            )
+             if goldfish_k > 0
+             else None
+         )
+diff --git a/fuga/ech.py b/fuga/ech.py
+--- a/fuga/ech.py
++++ b/fuga/ech.py
+@@ -9,6 +9,7 @@
+ 
+ import math
+ import random
++from collections import defaultdict
+ from collections.abc import Sequence
+ from dataclasses import dataclass
+ 
+@@ -421,24 +422,40 @@
+ 
+ 
+ def ajustar_referencia(vectores_ref: np.ndarray, k: int = 5) -> AjusteReferencia:
+-    """Ajusta media, desviación estándar, anchos RBF y distancias k-NN sobre `R_ref`."""
+-    X = np.asarray(vectores_ref, dtype=np.float64)
++    """Ajusta media, desviación estándar, anchos RBF y distancias k-NN sobre `R_ref` en memoria acotada."""
++    X = np.atleast_2d(np.asarray(vectores_ref, dtype=np.float64))
+     media = X.mean(axis=0)
+     escala = np.maximum(X.std(axis=0), 1e-6)
+     Z = (X - media) / escala
+ 
+-    diff = Z[:, None, :] - Z[None, :, :]
+-    d2 = np.sum(diff * diff, axis=-1)
+     n = Z.shape[0]
+     k_eff = max(1, min(k, n - 1))
+-
+-    # Distancias sin la diagonal propia (0)
+-    d2_sin_diag = d2 + np.eye(n, dtype=np.float64) * 1e18
+-    part = np.partition(d2_sin_diag, kth=k_eff - 1, axis=1)[:, :k_eff]
+-    dist_knn = np.sqrt(np.maximum(part, 0.0)).mean(axis=1)
+-
+-    tri = d2[np.triu_indices(n, k=1)]
+-    mediana_d2 = float(np.median(tri)) if len(tri) else 1.0
++    r2 = np.sum(Z * Z, axis=1, keepdims=True).T
++    dist_knn = np.zeros(n, dtype=np.float64)
++    bloque = 256
++
++    if n <= 1:
++        dist_knn[:] = 0.0
++    else:
++        for i0 in range(0, n, bloque):
++            i1 = min(n, i0 + bloque)
++            Zb = Z[i0:i1]
++            z2b = np.sum(Zb * Zb, axis=1, keepdims=True)
++            d2b = np.maximum(0.0, z2b + r2 - 2.0 * (Zb @ Z.T))
++            filas_b = np.arange(i1 - i0)
++            d2b[filas_b, i0 + filas_b] = 1e18
++            part = np.partition(d2b, kth=k_eff - 1, axis=1)[:, :k_eff]
++            dist_knn[i0:i1] = np.sqrt(np.maximum(part, 0.0)).mean(axis=1)
++
++    Zs = Z if n <= 512 else Z[np.linspace(0, n - 1, 512, dtype=np.int64)]
++    ns = Zs.shape[0]
++    if ns <= 1:
++        mediana_d2 = 1.0
++    else:
++        zs2 = np.sum(Zs * Zs, axis=1, keepdims=True)
++        d2s = np.maximum(0.0, zs2 + zs2.T - 2.0 * (Zs @ Zs.T))
++        tri = d2s[np.triu_indices(ns, k=1)]
++        mediana_d2 = float(np.median(tri)) if len(tri) else 1.0
+     mediana_d2 = max(mediana_d2, 1e-6)
+     gammas = tuple(1.0 / (2.0 * mult * mediana_d2) for mult in (0.5, 1.0, 2.0, 4.0))
+     return AjusteReferencia(media=media, escala=escala, z_ref=Z, gammas=gammas, dist_ref_knn=dist_knn)
+@@ -550,6 +567,450 @@
+     return {"delta_auc": float(obs), "ic95": [lo, hi]}
+ 
+ 
++@dataclass(frozen=True)
++class ReferenciaEstratificada:
++    """Referencia ECH estratificada por `(fuente, banda_compases, textura)` con respaldos."""
++
++    global_ref: AjusteReferencia
++    por_estrato: dict[tuple[str, str, str], AjusteReferencia]
++    por_estructura: dict[tuple[str, str], AjusteReferencia]
++    conteos: dict[tuple[str, str, str], int]
++    min_piezas: int
++    k: int
++
++
++def estrato_pieza(pieza: dict) -> tuple[str, str, str]:
++    """Devuelve el estrato `(fuente, banda_compases, textura)` de una pieza."""
++    fuente = str(pieza.get("fuente") or "desconocida")
++    if pieza.get("compases") and pieza.get("notas"):
++        n_comp = len(_compases_limpios(pieza)[0])
++    elif pieza.get("compases"):
++        n_comp = len(pieza["compases"])
++    else:
++        _, comp_s = a_segundos(pieza, max_compases=None)
++        n_comp = max(1, len(comp_s) - 1)
++    banda = "corta" if n_comp < 16 else "media" if n_comp < 32 else "larga"
++    n_partes = int(
++        pieza.get("partes")
++        or len({int(n[3]) for n in pieza.get("notas", [])})
++        or len({int(e[3]) for e in pieza.get("eventos_s", [])})
++        or 1
++    )
++    textura = "monofonica" if n_partes <= 1 else "polifonica"
++    return fuente, banda, textura
++
++
++def _matriz_ech(piezas: Sequence[dict], vectores: np.ndarray | None, max_compases: int | None) -> np.ndarray:
++    if vectores is not None:
++        return np.atleast_2d(np.asarray(vectores, dtype=np.float64))
++    if not piezas:
++        return np.empty((0, 24), dtype=np.float64)
++    return np.vstack([espectro_ech(p, max_compases=max_compases) for p in piezas])
++
++
++def ajustar_referencia_estratificada(
++    piezas_ref: Sequence[dict],
++    vectores_ref: np.ndarray | None = None,
++    k: int = 5,
++    min_piezas: int = 12,
++    max_compases: int | None = 64,
++) -> ReferenciaEstratificada:
++    """Ajusta referencias ECH por estrato exacto, estructura `(banda, textura)` y global."""
++    if not piezas_ref:
++        raise ValueError("piezas_ref no puede estar vacio")
++    X = _matriz_ech(piezas_ref, vectores_ref, max_compases=max_compases)
++    global_ref = ajustar_referencia(X, k=k)
++    grupos_est: dict[tuple[str, str, str], list[int]] = defaultdict(list)
++    grupos_struct: dict[tuple[str, str], list[int]] = defaultdict(list)
++    for idx, p in enumerate(piezas_ref):
++        est = estrato_pieza(p)
++        grupos_est[est].append(idx)
++        grupos_struct[(est[1], est[2])].append(idx)
++
++    umbral_n = max(2, int(min_piezas))
++    por_estrato = {
++        est: ajustar_referencia(X[idxs], k=k)
++        for est, idxs in grupos_est.items()
++        if len(idxs) >= umbral_n
++    }
++    por_estructura = {
++        est_s: ajustar_referencia(X[idxs], k=k)
++        for est_s, idxs in grupos_struct.items()
++        if len(idxs) >= umbral_n
++    }
++    conteos = {est: len(idxs) for est, idxs in grupos_est.items()}
++    return ReferenciaEstratificada(
++        global_ref=global_ref,
++        por_estrato=por_estrato,
++        por_estructura=por_estructura,
++        conteos=conteos,
++        min_piezas=int(min_piezas),
++        k=int(k),
++    )
++
++
++def _clave_ajuste_estrato(
++    pieza: dict,
++    ref: ReferenciaEstratificada,
++) -> tuple[tuple[str, str, str] | tuple[str, str] | str, AjusteReferencia]:
++    est = estrato_pieza(pieza)
++    if est in ref.por_estrato:
++        return est, ref.por_estrato[est]
++    struct = (est[1], est[2])
++    if struct in ref.por_estructura:
++        return struct, ref.por_estructura[struct]
++    return "global", ref.global_ref
++
++
++def puntaje_anomalia_estratificado(
++    piezas: Sequence[dict],
++    ref: ReferenciaEstratificada,
++    vectores: np.ndarray | None = None,
++    max_compases: int | None = 64,
++) -> np.ndarray:
++    """Distancia k-NN en el estrato de cada pieza, normalizada por la mediana del estrato."""
++    if not piezas:
++        return np.empty(0, dtype=np.float64)
++    X = _matriz_ech(piezas, vectores, max_compases=max_compases)
++    salida = np.empty(len(piezas), dtype=np.float64)
++    por_grupo: dict[tuple[str, str, str] | tuple[str, str] | str, tuple[AjusteReferencia, list[int]]] = {}
++    for idx, p in enumerate(piezas):
++        clave, aj = _clave_ajuste_estrato(p, ref)
++        if clave not in por_grupo:
++            por_grupo[clave] = (aj, [])
++        por_grupo[clave][1].append(idx)
++
++    for aj, idxs in por_grupo.values():
++        crudos = puntaje_anomalia(X[idxs], aj, k=ref.k)
++        escala_n = max(float(np.median(aj.dist_ref_knn)), 1e-6)
++        salida[idxs] = crudos / escala_n
++    return salida
++
++
++def diagnostico_horizontes(vectores_gen: np.ndarray, ajuste: AjusteReferencia) -> dict:
++    """Descompone el desvio ECH en bandas `local` (1-4), `frase` (8-16) y `seccional` (32+)."""
++    X = np.atleast_2d(np.asarray(vectores_gen, dtype=np.float64))
++    Z = (X - ajuste.media) / ajuste.escala
++    n_h = max(1, Z.shape[1] // 3)
++    bandas_idx = {
++        "local": [v * n_h + j for v in range(3) for j in (0, 1, 2) if j < n_h],
++        "frase": [v * n_h + j for v in range(3) for j in (3, 4) if j < n_h],
++        "seccional": [v * n_h + j for v in range(3) for j in range(5, n_h)],
++    }
++    por_banda: dict[str, float] = {}
++    magnitud_banda: dict[str, float] = {}
++    for nombre, cols in bandas_idx.items():
++        if not cols:
++            por_banda[nombre] = 0.0
++            magnitud_banda[nombre] = 0.0
++        else:
++            sub = Z[:, cols]
++            por_banda[nombre] = float(np.mean(sub))
++            magnitud_banda[nombre] = float(np.mean(np.abs(sub)))
++
++    por_vista = {
++        nombre: float(np.mean(np.abs(Z[:, v * n_h : (v + 1) * n_h])))
++        for v, nombre in enumerate(("A", "B", "H"))
++        if (v + 1) * n_h <= Z.shape[1]
++    }
++    dominante = max(magnitud_banda, key=lambda b: magnitud_banda[b])
++    return {
++        "por_banda": por_banda,
++        "magnitud_banda": magnitud_banda,
++        "por_vista": por_vista,
++        "dominante": dominante,
++    }
++
++
++def _gram_mmd(ZX: np.ndarray, ZY: np.ndarray, gammas: tuple[float, ...]) -> np.ndarray:
++    Z = np.vstack([ZX, ZY])
++    zn = np.sum(Z * Z, axis=1, keepdims=True)
++    d2 = np.maximum(0.0, zn + zn.T - 2.0 * (Z @ Z.T))
++    K = np.zeros_like(d2)
++    for g in gammas:
++        K += np.exp(-g * d2)
++    K /= len(gammas)
++    return K
++
++
++def _mmd2_de_gram(K: np.ndarray, ix: np.ndarray, iy: np.ndarray) -> float:
++    Kxx = K[np.ix_(ix, ix)]
++    Kyy = K[np.ix_(iy, iy)]
++    Kxy = K[np.ix_(ix, iy)]
++    mx = ix[:, None] != ix[None, :]
++    my = iy[:, None] != iy[None, :]
++    nx = int(mx.sum())
++    ny = int(my.sum())
++    tx = float((Kxx * mx).sum() / nx) if nx > 0 else 0.0
++    ty = float((Kyy * my).sum() / ny) if ny > 0 else 0.0
++    return float(tx + ty - 2.0 * Kxy.mean())
++
++
++def _muestra_boot_indices(rng: np.random.Generator, low: int, high: int, size: int) -> np.ndarray:
++    v = rng.integers(low, high, size=size)
++    while size >= 2 and bool((v == v[0]).all()):
++        v = rng.integers(low, high, size=size)
++    return v
++
++
++def kad_forma_estratificado(
++    piezas_eval: Sequence[dict],
++    ref: ReferenciaEstratificada,
++    vectores_eval: np.ndarray | None = None,
++    n_perm: int = 200,
++    n_boot: int = 200,
++    semilla: int = 0,
++    max_compases: int | None = 64,
++) -> dict:
++    """KAD-forma estratificado (MMD² RBF ponderado por estrato con respaldo seguro para estratos chicos)."""
++    X_eval = _matriz_ech(piezas_eval, vectores_eval, max_compases=max_compases)
++    n_eval = len(X_eval)
++    if n_eval < 2:
++        diag0 = diagnostico_horizontes(X_eval, ref.global_ref) if n_eval else {
++            "por_banda": {"local": 0.0, "frase": 0.0, "seccional": 0.0},
++            "magnitud_banda": {"local": 0.0, "frase": 0.0, "seccional": 0.0},
++            "por_vista": {"A": 0.0, "B": 0.0, "H": 0.0},
++            "dominante": "local",
++        }
++        return {
++            "kad_mmd2": 0.0,
++            "p_valor": None,
++            "ic95": [0.0, 0.0],
++            "n_eval": n_eval,
++            "n_estratos_activos": 0,
++            "por_estrato": {},
++            "diagnostico_horizontes": diag0,
++        }
++
++    # Asignacion con respaldo escalonado garantizando m_s >= 2 en todo grupo activo
++    grupos: dict[tuple[str, str, str] | tuple[str, str] | str, list[int]] = defaultdict(list)
++    ajustes_grupo: dict[tuple[str, str, str] | tuple[str, str] | str, AjusteReferencia] = {"global": ref.global_ref}
++    for idx, p in enumerate(piezas_eval):
++        clave, aj = _clave_ajuste_estrato(p, ref)
++        grupos[clave].append(idx)
++        ajustes_grupo[clave] = aj
++
++    # 1) Estratos exactos de tamaño 1 caen a su estructura o a global
++    for clave in list(grupos):
++        if isinstance(clave, tuple) and len(clave) == 3 and len(grupos[clave]) < 2:
++            idxs = grupos.pop(clave)
++            struct = (clave[1], clave[2])
++            dest = struct if struct in ref.por_estructura else "global"
++            if struct in ref.por_estructura:
++                ajustes_grupo[dest] = ref.por_estructura[struct]
++            grupos[dest].extend(idxs)
++
++    # 2) Estructuras con menos de 2 piezas caen a global
++    for clave in list(grupos):
++        if isinstance(clave, tuple) and len(clave) == 2 and len(grupos[clave]) < 2:
++            idxs = grupos.pop(clave)
++            grupos["global"].extend(idxs)
++
++    # 3) Si global quedo unitario junto a otros grupos, absorber el grupo mas pequeno para asegurar m_global >= 2
++    if "global" in grupos and len(grupos["global"]) == 1:
++        otros = [k for k in grupos if k != "global" and grupos[k]]
++        if otros:
++            menor = min(otros, key=lambda k: len(grupos[k]))
++            grupos["global"].extend(grupos.pop(menor))
++    grupos = {k: v for k, v in grupos.items() if len(v) >= 2}
++    if not grupos:
++        grupos = {"global": list(range(n_eval))}
++        ajustes_grupo["global"] = ref.global_ref
++
++    estratos_info: list[dict] = []
++    por_estrato_dict: dict[str, dict] = {}
++    kad_obs = 0.0
++    diag_bandas = {"local": 0.0, "frase": 0.0, "seccional": 0.0}
++    diag_mag = {"local": 0.0, "frase": 0.0, "seccional": 0.0}
++    diag_vistas = {"A": 0.0, "B": 0.0, "H": 0.0}
++
++    for clave, idxs in grupos.items():
++        aj = ajustes_grupo[clave]
++        Z_ref = aj.z_ref
++        Z_eval = (X_eval[idxs] - aj.media) / aj.escala
++        n_r, m_s = len(Z_ref), len(Z_eval)
++        K = _gram_mmd(Z_ref, Z_eval, aj.gammas)
++        ix0 = np.arange(n_r)
++        iy0 = np.arange(n_r, n_r + m_s)
++        mmd_s = _mmd2_de_gram(K, ix0, iy0)
++        peso = m_s / float(n_eval)
++        kad_obs += peso * mmd_s
++
++        diag_s = diagnostico_horizontes(X_eval[idxs], aj)
++        for b in diag_bandas:
++            diag_bandas[b] += peso * diag_s["por_banda"][b]
++            diag_mag[b] += peso * diag_s["magnitud_banda"][b]
++        for v in diag_vistas:
++            diag_vistas[v] += peso * diag_s["por_vista"][v]
++
++        etiqueta = "|".join(clave) if isinstance(clave, tuple) else str(clave)
++        por_estrato_dict[etiqueta] = {
++            "n_ref": n_r,
++            "n_eval": m_s,
++            "peso": round(peso, 6),
++            "mmd2": float(mmd_s),
++            "diagnostico": diag_s,
++        }
++        estratos_info.append({"n_r": n_r, "m_s": m_s, "peso": peso, "K": K, "ix0": ix0, "iy0": iy0})
++
++    rng = np.random.default_rng(semilla)
++    p_val: float | None = None
++    if n_perm > 0:
++        mayores = 0
++        for _ in range(n_perm):
++            stat_b = 0.0
++            for info in estratos_info:
++                todos = rng.permutation(info["n_r"] + info["m_s"])
++                stat_b += info["peso"] * _mmd2_de_gram(info["K"], todos[: info["n_r"]], todos[info["n_r"] :])
++            if stat_b >= kad_obs:
++                mayores += 1
++        p_val = float((mayores + 1) / (n_perm + 1))
++
++    if n_boot > 0:
++        boots = np.empty(n_boot, dtype=np.float64)
++        for b in range(n_boot):
++            stat_b = 0.0
++            for info in estratos_info:
++                bx = _muestra_boot_indices(rng, 0, info["n_r"], info["n_r"])
++                by = _muestra_boot_indices(rng, info["n_r"], info["n_r"] + info["m_s"], info["m_s"])
++                stat_b += info["peso"] * _mmd2_de_gram(info["K"], bx, by)
++            boots[b] = stat_b
++        ic95 = [float(np.quantile(boots, 0.025)), float(np.quantile(boots, 0.975))]
++    else:
++        ic95 = [float(kad_obs), float(kad_obs)]
++
++    dom = max(diag_mag, key=lambda b: diag_mag[b])
++    return {
++        "kad_mmd2": float(kad_obs),
++        "p_valor": p_val,
++        "ic95": ic95,
++        "n_eval": n_eval,
++        "n_estratos_activos": len(estratos_info),
++        "por_estrato": por_estrato_dict,
++        "diagnostico_horizontes": {
++            "por_banda": diag_bandas,
++            "magnitud_banda": diag_mag,
++            "por_vista": diag_vistas,
++            "dominante": dom,
++        },
++    }
++
++
++def pieza_desde_interpretacion(
++    it,
++    inicios: Sequence[int],
++    largos: Sequence[int],
++    pieza_id: str = "interp",
++    fuente: str = "interp",
++) -> dict:
++    """Convierte una `Interpretacion` de `fuga.interprete` a diccionario continuo para ECH/coherencia."""
++    compases_s = (
++        [float(it.segundos(tk)) for tk in (list(inicios) + [inicios[-1] + largos[-1]])]
++        if inicios and largos
++        else []
++    )
++    eventos_s = [(float(t0), float(dur), int(p), int(part)) for t0, dur, p, _vel, part in it.eventos]
++    n_partes = len({int(e[4]) for e in it.eventos}) or 1
++    return {
++        "id": pieza_id,
++        "fuente": fuente,
++        "partes": n_partes,
++        "eventos_s": eventos_s,
++        "compases_s": compases_s,
++    }
++
++
++def _proyectar_en_reloj(t_s: float, comp_src: Sequence[float], comp_dst: Sequence[float]) -> float:
++    if len(comp_src) < 2 or len(comp_src) != len(comp_dst):
++        return t_s
++    idx = int(np.searchsorted(comp_src, t_s, side="right")) - 1
++    idx = max(0, min(len(comp_src) - 2, idx))
++    span = max(1e-9, comp_src[idx + 1] - comp_src[idx])
++    frac = (t_s - comp_src[idx]) / span
++    return float(comp_dst[idx] + frac * (comp_dst[idx + 1] - comp_dst[idx]))
++
++
++def coherencia_doble_salida(
++    partitura: dict,
++    ejecucion: dict,
++    tol_onset_s: float = 0.055,
++    max_compases: int | None = 64,
++) -> dict:
++    """Mide coherencia simbólica↔ejecución: Note-F1 alineado a compás y distancia estructural ECH."""
++    part_eval = partitura
++    if "notas" in partitura and "eventos_s" not in partitura:
++        fusionadas: dict[tuple[int, int, int], int] = {}
++        for on, dur, pit, part in partitura["notas"]:
++            clave = (int(part), int(on), int(pit))
++            d_i = max(1, int(dur))
++            if clave not in fusionadas or d_i > fusionadas[clave]:
++                fusionadas[clave] = d_i
++        notas_u = sorted((on, d, pit, part) for (part, on, pit), d in fusionadas.items())
++        part_eval = {**partitura, "notas": notas_u}
++
++    ev_p, comp_p = a_segundos(part_eval, max_compases=None)
++    ev_e, comp_e = a_segundos(ejecucion, max_compases=None)
++    comp_src = comp_p
++    comp_dst = comp_e
++    usar_proy = len(comp_p) >= 2 and len(comp_e) == len(comp_p)
++    if "notas" in part_eval and "compases" in part_eval and ejecucion.get("compases_s"):
++        inis_t, largos_t = compases_de(part_eval)
++        tpq_p = float(part_eval.get("tpq", 12) or 12)
++        seg_tk = 60.0 / (_tempo_bpm(part_eval) * tpq_p)
++        comp_tok_s = [float(tk) * seg_tk for tk in (inis_t + [inis_t[-1] + largos_t[-1]])]
++        if len(comp_tok_s) >= 2 and len(comp_tok_s) == len(ejecucion["compases_s"]):
++            comp_src = comp_tok_s
++            comp_dst = ejecucion["compases_s"]
++            usar_proy = True
++
++    por_pitch: dict[int, list[tuple[int, float]]] = defaultdict(list)
++    for idx_e, (t_e, _, p_e, _) in enumerate(ev_e):
++        por_pitch[int(p_e)].append((idx_e, float(t_e)))
++
++    usados: set[int] = set()
++    aciertos = 0
++    desvios_ms: list[float] = []
++    for t_p, _, p_p, _ in ev_p:
++        t_esp = _proyectar_en_reloj(float(t_p), comp_src, comp_dst) if usar_proy else float(t_p)
++        cands = por_pitch.get(int(p_p), [])
++        mejor_idx = None
++        mejor_dt = tol_onset_s + 1.0
++        for idx_e, t_e in cands:
++            if idx_e in usados:
++                continue
++            dt = abs(t_e - t_esp)
++            if dt <= tol_onset_s and dt < mejor_dt:
++                mejor_dt = dt
++                mejor_idx = idx_e
++        if mejor_idx is not None:
++            usados.add(mejor_idx)
++            aciertos += 1
++            desvios_ms.append(mejor_dt * 1000.0)
++
++    n_p, n_e = len(ev_p), len(ev_e)
++    prec = aciertos / n_e if n_e else (1.0 if n_p == 0 else 0.0)
++    rec = aciertos / n_p if n_p else (1.0 if n_e == 0 else 0.0)
++    f1 = (2.0 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0
++    desv_med = float(np.median(desvios_ms)) if desvios_ms else float("nan")
++
++    v_p = espectro_ech(part_eval, max_compases=max_compases)
++    v_e = espectro_ech(ejecucion, max_compases=max_compases)
++    dist_l2 = float(np.linalg.norm(v_e - v_p))
++    dist_rel = float(dist_l2 / max(float(np.linalg.norm(v_p)), 1e-9))
++
++    return {
++        "n_partitura": n_p,
++        "n_ejecucion": n_e,
++        "aciertos": aciertos,
++        "precision": float(prec),
++        "recall": float(rec),
++        "nota_f1": float(f1),
++        "desvio_mediano_ms": desv_med,
++        "distancia_ech_l2": dist_l2,
++        "distancia_ech_rel": dist_rel,
++    }
++
++
+ # ------------------------------------------------------------------ escalera metamórfica
+ 
+ def _segmentar_por_compas(pieza: dict) -> tuple[list[int], list[int], list[list[tuple[int, int, int, int]]]]:
+diff --git a/fuga/gim.py b/fuga/gim.py
+--- a/fuga/gim.py
++++ b/fuga/gim.py
+@@ -408,21 +408,78 @@
+     return int.from_bytes(h.digest(), "little")
+ 
+ 
++def _grupos_crudos_ticks(pieza: dict) -> list[tuple[int, list[tuple[int, int, int, int]]]]:
++    notas = sorted(
++        (
++            (int(o), max(1, int(d)), int(p), int(v))
++            for o, d, p, v in pieza.get("notas", [])
++            if int(v) < MAX_PARTES
++        ),
++        key=lambda x: (x[0], -x[2], x[3]),
++    )
++    if not notas:
++        return []
++    grupos: list[tuple[int, list[tuple[int, int, int, int]]]] = []
++    on_act = notas[0][0]
++    buf: list[tuple[int, int, int, int]] = [notas[0]]
++    for n in notas[1:]:
++        if n[0] == on_act:
++            buf.append(n)
++        else:
++            grupos.append((on_act, buf))
++            on_act = n[0]
++            buf = [n]
++    grupos.append((on_act, buf))
++    return grupos
++
++
++def _secuencia_cruda_ataques(
++    pieza: dict,
++    grupos: Sequence[tuple[int, list[tuple[int, int, int, int]]]] | None = None,
++) -> list[int]:
++    """Tokens crudos por grupo de ataque (dependientes de altura absoluta, duracion e IOI en ticks)."""
++    gr = _grupos_crudos_ticks(pieza) if grupos is None else grupos
++    if len(gr) < 2:
++        return []
++    out: list[int] = []
++    for i in range(1, len(gr)):
++        on_i, notes_i = gr[i]
++        ioi = min(512, max(1, on_i - gr[i - 1][0]))
++        s_abs = max(n[2] for n in notes_i)
++        d_max = min(256, max(1, max(n[1] for n in notes_i)))
++        out.append(((s_abs + 1) * 513 + ioi) * 257 + d_max)
++    return out
++
++
+ def tabla_df_goldfish(
+     piezas: Sequence[dict],
+     ventana: int = 4,
+     h_cluster: int = 8,
+     umbral_jaccard: float = 0.5,
++    modo: str = "invariante",
+ ) -> dict[tuple[int, ...], int]:
+-    """Frecuencia documental por clúster invariante de cada `ventana`-grama de φ_A."""
++    """Frecuencia documental por clúster invariante (o por fuente/origen en modo crudo)."""
++    if modo not in ("invariante", "crudo"):
++        raise ValueError(f"Modo Goldfish desconocido: {modo!r}")
+     if not piezas:
+         return {}
++    if modo == "crudo":
++        cids = [str(p["cluster_id"]) if p.get("cluster_id") else _origen_de(p, i) for i, p in enumerate(piezas)]
++        df_sets: dict[tuple[int, ...], set[str]] = defaultdict(set)
++        for p, cid in zip(piezas, cids, strict=True):
++            toks = tuple(_secuencia_cruda_ataques(p))
++            if len(toks) < ventana:
++                continue
++            for i in range(len(toks) - ventana + 1):
++                df_sets[toks[i : i + ventana]].add(cid)
++        return {k: len(v) for k, v in df_sets.items()}
++
+     if all(p.get("cluster_id") for p in piezas):
+         cids = [str(p["cluster_id"]) for p in piezas]
+     else:
+         et, _ = etiquetar_clusters(piezas, h=h_cluster, umbral_jaccard=umbral_jaccard, modo="invariante")
+         cids = [str(p["cluster_id"]) for p in et]
+-    df_sets: dict[tuple[int, ...], set[str]] = defaultdict(set)
++    df_sets = defaultdict(set)
+     for p, cid in zip(piezas, cids, strict=True):
+         toks = tuple(_codificar_token(t) for t in secuencia_invariante(p, max_compases=None))
+         if len(toks) < ventana:
+@@ -440,20 +497,30 @@
+     df_tabla: dict[tuple[int, ...], int] | None = None,
+     ventana: int = 4,
+     eximir_repeticion_interna: bool = True,
++    modo: str = "invariante",
+ ) -> set[int]:
+-    """Índices de grupos de ataque de `pieza` cuya pérdida se enmascara (invariante a transposición/tempo)."""
++    """Índices de grupos de ataque de `pieza` cuya pérdida se enmascara (`invariante` o `crudo`)."""
++    if modo not in ("invariante", "crudo"):
++        raise ValueError(f"Modo Goldfish desconocido: {modo!r}")
+     if k <= 0:
+         return set()
+-    eventos, _ = a_segundos(pieza, max_compases=None)
+-    if not eventos:
+-        return set()
+-    grupos = agrupar_ataques(eventos, tol_s=TOL_ACORDE_S)
+-    toks = [_codificar_token(t) for t in _secuencia_desde_eventos(eventos, tol_s=TOL_ACORDE_S)]
+-    if len(toks) < ventana or len(grupos) <= ventana:
++    if modo == "crudo":
++        grupos_tk = _grupos_crudos_ticks(pieza)
++        toks = _secuencia_cruda_ataques(pieza, grupos_tk)
++        n_grupos = len(grupos_tk)
++    else:
++        eventos, _ = a_segundos(pieza, max_compases=None)
++        if not eventos:
++            return set()
++        grupos = agrupar_ataques(eventos, tol_s=TOL_ACORDE_S)
++        toks = [_codificar_token(t) for t in _secuencia_desde_eventos(eventos, tol_s=TOL_ACORDE_S)]
++        n_grupos = len(grupos)
++
++    if len(toks) < ventana or n_grupos <= ventana:
+         return set()
+     enmascarados: set[int] = set()
+     vistos: set[tuple[int, ...]] = set()
+-    for g in range(ventana, len(grupos)):
++    for g in range(ventana, n_grupos):
+         kappa = tuple(toks[g - ventana : g])
+         if eximir_repeticion_interna and kappa in vistos:
+             continue
+@@ -472,8 +539,11 @@
+     df_tabla: dict[tuple[int, ...], int] | None = None,
+     ventana: int = 4,
+     eximir_repeticion_interna: bool = True,
++    modo: str = "invariante",
+ ) -> set[tuple[int, int]]:
+     """Coordenadas cuantizadas `(compas, pos)` cuyos tokens de nota quedan exentos de pérdida Goldfish."""
++    if modo not in ("invariante", "crudo"):
++        raise ValueError(f"Modo Goldfish desconocido: {modo!r}")
+     if k <= 0 or not pieza.get("notas"):
+         return set()
+     idx_g = indices_ataques_goldfish(
+@@ -484,9 +554,26 @@
+         df_tabla=df_tabla,
+         ventana=ventana,
+         eximir_repeticion_interna=eximir_repeticion_interna,
++        modo=modo,
+     )
+     if not idx_g:
+         return set()
++    ini, largos = compases_de(pieza)
++    if modo == "crudo":
++        grupos_tk = _grupos_crudos_ticks(pieza)
++        out_c: set[tuple[int, int]] = set()
++        for g in sorted(idx_g):
++            if g >= len(grupos_tk):
++                continue
++            on = grupos_tk[g][0]
++            if on < ini[0]:
++                continue
++            b = bisect.bisect_right(ini, on) - 1
++            pos = on - ini[b]
++            if pos < largos[b]:
++                out_c.add((b, pos))
++        return out_c
++
+     eventos, _ = a_segundos(pieza, max_compases=None)
+     grupos = agrupar_ataques(eventos, tol_s=TOL_ACORDE_S)
+     rangos = [
+@@ -501,7 +588,6 @@
+         return set()
+     tpq = float(pieza.get("tpq", 12) or 12)
+     seg_por_tick = 60.0 / (_tempo_bpm(pieza) * tpq)
+-    ini, largos = compases_de(pieza)
+     inicios_r = [lo for lo, _ in rangos]
+     out: set[tuple[int, int]] = set()
+     for on, _dur, _pitch, parte in pieza["notas"]:
+@@ -518,6 +604,230 @@
+             if pos < largos[b]:
+                 out.add((b, pos))
+     return out
++
++
++def cruzar_clusters_protegidos(
++    piezas_candidatas: Sequence[dict],
++    piezas_protegidas: Sequence[dict],
++    h: int = 8,
++    umbral_jaccard: float = 0.5,
++    umbral_lambda: int = 16,
++    excluir: bool = False,
++) -> tuple[list[dict], dict]:
++    """Cruza candidatas contra obras protegidas por clúster invariante (h-gramas) y subcadena GIM."""
++    n_cand = len(piezas_candidatas)
++    n_prot = len(piezas_protegidas)
++    if n_prot == 0 or n_cand == 0:
++        return list(piezas_candidatas), {
++            "n_candidatas": n_cand,
++            "n_protegidas": n_prot,
++            "n_marcadas_cluster": 0,
++            "n_marcadas_subcadena": 0,
++            "n_marcadas_total": 0,
++            "n_conservadas": n_cand,
++            "excluir": bool(excluir),
++            "detalle_marcadas": [],
++        }
++
++    combinadas = list(piezas_candidatas) + list(piezas_protegidas)
++    ids, padre, _ = _componentes_duplicados(
++        combinadas,
++        h=h,
++        umbral_jaccard=umbral_jaccard,
++        modo="invariante",
++    )
++    prot_por_comp: dict[int, str] = {}
++    for j in range(n_cand, len(combinadas)):
++        prot_por_comp.setdefault(padre[j], ids[j])
++
++    indice_prot = construir_indice(piezas_protegidas, k_gram=min(4, max(2, int(umbral_lambda or 4))))
++    salida: list[dict] = []
++    detalle: list[dict] = []
++    n_cluster = 0
++    n_sub = 0
++
++    for i, p in enumerate(piezas_candidatas):
++        comp_id = padre[i]
++        prot_cl = prot_por_comp.get(comp_id)
++        info = coincidencia_maxima(p, indice_prot) if umbral_lambda > 0 else {"longitud_max": 0, "id_match": None}
++        lam = int(info["longitud_max"])
++        es_cluster = prot_cl is not None
++        es_sub = umbral_lambda > 0 and lam >= umbral_lambda
++        if es_cluster or es_sub:
++            if es_cluster:
++                n_cluster += 1
++            if es_sub:
++                n_sub += 1
++            motivo = "cluster_invariante" if es_cluster else "subcadena_invariante"
++            match_id = prot_cl or str(info.get("id_match") or "")
++            marcada = {
++                **p,
++                "sospechosa_protegida": True,
++                "motivo_protegido": motivo,
++                "match_protegido_id": match_id,
++                "lambda_protegido": lam,
++            }
++            detalle.append(
++                {
++                    "id": str(p.get("id", f"cand_{i}")),
++                    "fuente": str(p.get("fuente", "")),
++                    "motivo": motivo,
++                    "match_protegido_id": match_id,
++                    "lambda_protegido": lam,
++                }
++            )
++            if not excluir:
++                salida.append(marcada)
++        else:
++            salida.append(dict(p))
++
++    resumen = {
++        "n_candidatas": n_cand,
++        "n_protegidas": n_prot,
++        "n_marcadas_cluster": n_cluster,
++        "n_marcadas_subcadena": n_sub,
++        "n_marcadas_total": len(detalle),
++        "n_conservadas": len(salida),
++        "excluir": bool(excluir),
++        "detalle_marcadas": detalle,
++    }
++    return salida, resumen
++
++
++def _particion_local(pieza: dict) -> str:
++    clave = str(pieza["cluster_id"]) if pieza.get("cluster_id") else str(pieza.get("id", "pieza")).split("#", 1)[0]
++    h_p = int(hashlib.sha1(clave.encode("utf-8")).hexdigest(), 16) % 100
++    return "val" if h_p < 5 else "test" if h_p < 10 else "train"
++
++
++def resumen_contenido_eu_ai_act(
++    piezas: Sequence[dict],
++    estadisticas_ingestion: dict | None = None,
++    nombre_corpus: str = "FUGA Symbolic Corpus",
++) -> dict:
++    """Genera resumen estructurado del contenido de entrenamiento (plantilla EU AI Act GPAI)."""
++    stats_ing = estadisticas_ingestion or {}
++    particiones = {"train": 0, "val": 0, "test": 0}
++    cids_parts: dict[str, set[str]] = defaultdict(set)
++    clusters_vistos: set[str] = set()
++    por_origen: dict[str, dict] = {}
++    total_notas = 0
++    total_compases = 0
++
++    for p in piezas:
++        part = _particion_local(p)
++        particiones[part] += 1
++        cid = p.get("cluster_id")
++        if cid:
++            scid = str(cid)
++            clusters_vistos.add(scid)
++            cids_parts[scid].add(part)
++
++        fuente = str(p.get("fuente") or "desconocida")
++        reg = por_origen.setdefault(
++            fuente,
++            {
++                "fuente": fuente,
++                "piezas": 0,
++                "notas": 0,
++                "licencias": set(),
++                "progs": set(),
++                "con_modulaciones": 0,
++            },
++        )
++        n_not = len(p.get("notas", []))
++        n_comp = len(p.get("compases", []))
++        total_notas += n_not
++        total_compases += n_comp
++        reg["piezas"] += 1
++        reg["notas"] += n_not
++        lic = str(p.get("licencia") or "").strip()
++        if lic:
++            reg["licencias"].add(lic)
++        progs = p.get("programas")
++        if isinstance(progs, dict):
++            reg["progs"].update(int(v) for v in progs.values())
++        elif isinstance(progs, (list, tuple)):
++            reg["progs"].update(int(v) for v in progs)
++        if p.get("modulaciones"):
++            reg["con_modulaciones"] += 1
++
++    fuga_clusters = sum(1 for parts in cids_parts.values() if len(parts) > 1)
++    fuentes_ord = sorted(
++        (
++            {
++                "fuente": r["fuente"],
++                "piezas": r["piezas"],
++                "notas": r["notas"],
++                "licencias": sorted(r["licencias"]),
++                "instrumentos_gm_distintos": sorted(r["progs"]),
++                "con_modulaciones": r["con_modulaciones"],
++            }
++            for r in por_origen.values()
++        ),
++        key=lambda x: (-x["piezas"], x["fuente"]),
++    )
++
++    cruce = stats_ing.get("cruce_protegido") or {
++        "n_protegidas": 0,
++        "n_marcadas_total": 0,
++        "excluir": True,
++    }
++    return {
++        "esquema": "eu_ai_act_gpai_training_summary_v1",
++        "nombre_corpus": nombre_corpus,
++        "totales": {
++            "piezas": len(piezas),
++            "clusters_invariantes": len(clusters_vistos) if clusters_vistos else len(piezas),
++            "notas": total_notas,
++            "compases": total_compases,
++            "particiones": particiones,
++        },
++        "fuentes_por_origen": fuentes_ord,
++        "politica_derechos_autor": {
++            "licencias_admitidas": ["CC0", "Public Domain", "PD"],
++            "clausulas_rechazadas": ["NC", "ND", "no_confirmada", "license_conflict"],
++            "rechazadas_por_licencia": int(stats_ing.get("rechazadas_licencia", 0)),
++            "cruce_protegido_invariante": {
++                "obras_protegidas_comparadas": int(cruce.get("n_protegidas", 0)),
++                "marcadas_total": int(cruce.get("n_marcadas_total", 0)),
++                "excluidas": bool(cruce.get("excluir", True)),
++            },
++            "deduplicacion_previa_particion": bool(clusters_vistos) and fuga_clusters == 0,
++            "fuga_clusters_train_val_test": fuga_clusters,
++        },
++    }
++
++
++def formatear_resumen_eu_md(resumen: dict) -> str:
++    """Formatea el resumen de contenido de entrenamiento en Markdown legible."""
++    tot = resumen["totales"]
++    pol = resumen["politica_derechos_autor"]
++    parts = tot["particiones"]
++    cruce = pol["cruce_protegido_invariante"]
++    lineas = [
++        f"# Resumen de contenido de entrenamiento — {resumen['nombre_corpus']}",
++        "",
++        f"- Esquema: `{resumen['esquema']}`",
++        f"- Piezas: **{tot['piezas']}** (`{tot['clusters_invariantes']}` clústeres invariantes) · Notas: **{tot['notas']}** · Compases: **{tot['compases']}**",
++        f"- Partición sin fuga: `train={parts['train']}`, `val={parts['val']}`, `test={parts['test']}` (clústeres compartidos: **{pol['fuga_clusters_train_val_test']}**)",
++        "",
++        "## Política de cumplimiento de derechos de autor",
++        "",
++        f"- Licencias admitidas: `{', '.join(pol['licencias_admitidas'])}`",
++        f"- Cláusulas rechazadas: `{', '.join(pol['clausulas_rechazadas'])}` (rechazadas en ingestión: **{pol['rechazadas_por_licencia']}**)",
++        f"- Cruce invariante contra obras protegidas: **{cruce['marcadas_total']}** coincidencias sobre **{cruce['obras_protegidas_comparadas']}** referencias (`excluidas={cruce['excluidas']}`)",
++        "",
++        "## Desglose por origen",
++        "",
++        "| Fuente | Piezas | Notas | Licencias | Programas GM | Con modulaciones |",
++        "|---|---:|---:|---|---|---:|",
++    ]
++    for f in resumen["fuentes_por_origen"]:
++        lics = ", ".join(f["licencias"]) or "—"
++        progs = ", ".join(str(x) for x in f["instrumentos_gm_distintos"][:8]) or "—"
++        lineas.append(f"| `{f['fuente']}` | {f['piezas']} | {f['notas']} | {lics} | {progs} | {f['con_modulaciones']} |")
++    return "\n".join(lineas) + "\n"
+ 
+ 
+ def auditar_memorizacion(
+diff --git a/fuga/smc.py b/fuga/smc.py
+--- a/fuga/smc.py
++++ b/fuga/smc.py
+@@ -71,6 +71,7 @@
+     c.desps = list(d.desps)
+     c.marcos = list(d.marcos)
+     c.programas = dict(d.programas)
++    c.estilo = d.estilo
+     c.tonica_abs = d.tonica_abs
+     c.fase = d.fase
+     c.tonica = d.tonica
+diff --git a/fuga/tokenizer.py b/fuga/tokenizer.py
+--- a/fuga/tokenizer.py
++++ b/fuga/tokenizer.py
+@@ -394,6 +394,7 @@
+         self.desps: list[int] = []
+         self.marcos: list[tuple[int, str]] = []
+         self.programas: dict[int, int] = {}
++        self.estilo: str = ""
+         self.tonica_abs = 0
+         self.fase = "bos"
+         self.tonica, self.modo, self.tempo = 0, "major", 90.0
+@@ -515,6 +516,7 @@
+         elif f == "bos":
+             self.fase = "sty"
+         elif f == "sty":
++            self.estilo = s[4:]
+             self.fase = "key"
+         elif f == "key":
+             _, k, m = s.split("_")
+diff --git a/fuga/train.py b/fuga/train.py
+--- a/fuga/train.py
++++ b/fuga/train.py
+@@ -151,9 +151,11 @@
+     ap.add_argument("--modulaciones", action="store_true", help="habilita tokens KEY_* seccionales en fronteras de compas (Vocab v2)")
+     ap.add_argument("--compile", action="store_true", help="activa torch.compile con formas fijas de cubeta y fallback limpio")
+     ap.add_argument("--sin_cubetas", action="store_true", help="desactiva acolchado por cubetas de longitud")
+-    ap.add_argument("--goldfish_k", type=int, default=0, help="enmascara 1/k ataques idiosincraticos invariantes (0 = desactivado)")
++    ap.add_argument("--goldfish_k", type=int, default=0, help="enmascara 1/k ataques idiosincraticos (0 = desactivado)")
+     ap.add_argument("--goldfish_df_max", type=int, default=3, help="frecuencia documental maxima por cluster para aplicar Goldfish")
+     ap.add_argument("--goldfish_sal", default="fuga-gim-v1", help="sal determinista para la mascara Goldfish")
++    ap.add_argument("--goldfish_modo", choices=["invariante", "crudo"], default="invariante",
++                    help="espacio de hash Goldfish: invariante (RFC-FUGA-3) o crudo (ablacion)")
+     a = ap.parse_args(argv)
+     assert a.minutos or a.pasos, "fija --minutos o --pasos"
+     torch.manual_seed(a.semilla)
+@@ -169,17 +171,47 @@
+     relativo = a.modo.endswith("_rel")
+     repr_ = a.modo.removesuffix("_rel")
+     t0 = time.time()
++    cache_valida = False
+     if a.cache and os.path.exists(a.cache):
+         with open(a.cache, "rb") as fc:
+             cargado = pickle.load(fc)
+         if len(cargado) == 4:
+             seqs, ev, estilos, meta_c = cargado
+-            voc = Vocab(estilos, instrumentos=bool(meta_c.get("instrumentos", a.instrumentos)),
+-                        modulaciones=bool(meta_c.get("modulaciones", a.modulaciones)))
+         else:
+             seqs, ev, estilos = cargado
+-            voc = Vocab(estilos, instrumentos=a.instrumentos, modulaciones=a.modulaciones)
+-    else:
++            meta_c = {
++                "instrumentos": False,
++                "modulaciones": False,
++                "goldfish_k": 0,
++                "goldfish_df_max": 3,
++                "goldfish_sal": "fuga-gim-v1",
++                "goldfish_modo": "invariante",
++            }
++        inst_c = bool(meta_c.get("instrumentos", False))
++        mod_c = bool(meta_c.get("modulaciones", False))
++        k_c = int(meta_c.get("goldfish_k", 0))
++        df_c = int(meta_c.get("goldfish_df_max", 3))
++        sal_c = str(meta_c.get("goldfish_sal", "fuga-gim-v1"))
++        modo_c = str(meta_c.get("goldfish_modo", "invariante"))
++        mismo_gf = (k_c == int(a.goldfish_k)) and (
++            k_c == 0
++            or (
++                modo_c == a.goldfish_modo
++                and df_c == int(a.goldfish_df_max)
++                and sal_c == str(a.goldfish_sal)
++            )
++        )
++        if inst_c == bool(a.instrumentos) and mod_c == bool(a.modulaciones) and mismo_gf:
++            voc = Vocab(estilos, instrumentos=inst_c, modulaciones=mod_c)
++            cache_valida = True
++        else:
++            aviso = (f"caché {a.cache} incompatible (meta={meta_c}); recomputando con "
++                     f"instrumentos={a.instrumentos}, modulaciones={a.modulaciones}, "
++                     f"goldfish_k={a.goldfish_k}, goldfish_df_max={a.goldfish_df_max}, "
++                     f"goldfish_sal={a.goldfish_sal}, goldfish_modo={a.goldfish_modo}")
++            warnings.warn(aviso, RuntimeWarning, stacklevel=2)
++            print(f"AVISO --cache: {aviso}", flush=True)
++    if not cache_valida:
+         piezas = cargar(a.datos)
+         if a.max_piezas:
+             piezas = piezas[: a.max_piezas]
+@@ -197,13 +229,30 @@
+             goldfish_k=a.goldfish_k,
+             goldfish_df_max=a.goldfish_df_max,
+             goldfish_sal=a.goldfish_sal,
++            goldfish_modo=a.goldfish_modo,
+         )
+         ev = trozos_eval(va, voc, a.ctx, relativo)[repr_]
+         del piezas, tr, va
+         if a.cache:
++            os.makedirs(os.path.dirname(a.cache) or ".", exist_ok=True)
+             with open(a.cache, "wb") as fc:
+                 if a.instrumentos or a.modulaciones or a.goldfish_k > 0:
+-                    pickle.dump((seqs, ev, estilos, {"instrumentos": a.instrumentos, "modulaciones": a.modulaciones, "goldfish_k": a.goldfish_k}), fc)
++                    pickle.dump(
++                        (
++                            seqs,
++                            ev,
++                            estilos,
++                            {
++                                "instrumentos": a.instrumentos,
++                                "modulaciones": a.modulaciones,
++                                "goldfish_k": a.goldfish_k,
++                                "goldfish_df_max": a.goldfish_df_max,
++                                "goldfish_sal": a.goldfish_sal,
++                                "goldfish_modo": a.goldfish_modo,
++                            },
++                        ),
++                        fc,
++                    )
+                 else:
+                     pickle.dump((seqs, ev, estilos), fc)
+     print(f"secuencias={len(seqs)} tokens={sum(len(s[0]) for s in seqs)} val_trozos={len(ev)} "
+@@ -242,6 +291,7 @@
+             "k": a.goldfish_k,
+             "df_max": a.goldfish_df_max,
+             "sal": a.goldfish_sal,
++            "modo": a.goldfish_modo,
+             "tokens_objetivo": toks_obj,
+             "tokens_supervisados": toks_sup,
+             "fraccion_enmascarada": (toks_obj - toks_sup) / max(1, toks_obj),
+diff --git a/rfc/RFC-FUGA-3.md b/rfc/RFC-FUGA-3.md
+--- a/rfc/RFC-FUGA-3.md
++++ b/rfc/RFC-FUGA-3.md
+@@ -1,7 +1,7 @@
+ # RFC-FUGA-3 — Medición estructural, guardia invariante de memorización y gobernanza de datos
+ 
+-Estado: Borrador con núcleo implementado en CPU ([`fuga/ech.py`](../fuga/ech.py), [`fuga/gim.py`](../fuga/gim.py)) y falsación pre-registrada ejecutada ([`ensayo/rfc3_resultados.json`](../ensayo/rfc3_resultados.json))  
+-Fecha: 2026-12-08  
++Estado: Cerrado en arquitectura e integración con evidencia reproducida en CPU y GPU ([`fuga/ech.py`](../fuga/ech.py), [`fuga/gim.py`](../fuga/gim.py), [`scripts/extraer_pdmx.py`](../scripts/extraer_pdmx.py), [`scripts/cadena_final.py`](../scripts/cadena_final.py), [`ensayo/paso4_resultados.json`](../ensayo/paso4_resultados.json) y [`ensayo/paso5_resultados.json`](../ensayo/paso5_resultados.json))  
++Fecha: 2026-12-14 (borrador original: 2026-12-08)  
+ Firmado: OMRI  
+ Expedición: `fuga-musica-2026`  
+ Depende de: RFC-FUGA-1 (`fuga/tokenizer.py`, `fuga/metrics.py`, `fuga/smc.py`), RFC-FUGA-2 (`fuga/interprete.py`)
+@@ -81,4 +81,14 @@
+ - `fuga/ech.py`: `a_segundos`, `estimar_tonica_kk`, `extraer_vistas`, `costes_horizontes`, `espectro_ech`, `compresibilidad_global`, `perfil_lags_ssm`, `ajustar_referencia`, `puntaje_anomalia`, `mmd2_rbf`, `auc_pareado`, `bootstrap_delta_auc`, `destruir` (`D1..D7`), `transformar_invariante` (`T1..T6`).
+ - `fuga/gim.py`: `secuencia_invariante`, `IndiceGIM`, `construir_indice`, `coincidencia_maxima`, `agrupar_duplicados`, `auditar_memorizacion`, `veto_gim_smc`.
+ 
+-**PROPUESTA.** Condiciones pendientes para cerrar `RFC-FUGA-3` en estado final de producción (junto con `Paso 4` y `Paso 5`): cargadores dedicados de PDMX/Lakh con deduplicación invariante por clúster, entrenamiento GPU de ablación con pérdida *goldfish* invariante (`E2-1`), estratificación de referencia para métricas distribucionales (`KAD-forma`) y auditoría sobre canarios realistas en *checkpoints* de escala completa.
++**PROPUESTA.** Condiciones pendientes al 2026-12-08 (ver § 5.1 para su resolución ejecutada en Paso 4 y Paso 5).
++
++### 5.1 Cierre de producción (Paso 4 y Paso 5)
++
++**HECHO.** Durante el Paso 4 (`ensayo/paso4_resultados.json`, RTX 4060, `225.09 s`) y el Paso 5 (`ensayo/paso5_resultados.json`, RunPod `NVIDIA L40S`, `272.4 s`) quedaron implementadas y medidas las condiciones propuestas en § 2–§ 4:
++1. **Partición sin fuga e ingestión limpia (`K2`/`K5-2`):** [`scripts/extraer_pdmx.py`](../scripts/extraer_pdmx.py) ingiere `.xml`/`.musicxml`/`.mxl`/`.mid` sin `music21`, aplica filtro estricto de licencias (`CC0`/`Public Domain`/`PD`, rechazando `NC`/`ND`/vacías), estampa `cluster_id` invariante (`tasa_ge_16` en `corpus_pd` cae de `24.69 %` a `7.69 %`, `p95` de `58.0` a `18.0`, `0` clústeres compartidos entre particiones), cruza contra obras protegidas (`cruzar_clusters_protegidos`: `12/12` infiltrados excluidos y `120/120` limpias conservadas) y genera el resumen de contenido de entrenamiento `eu_ai_act_gpai_training_summary_v1` (`resumen_contenido_eu_ai_act`).
++2. **Defensa preventiva Goldfish invariante (`E2-1`, `K5-3`):** [`fuga/gim.py`](../fuga/gim.py), [`fuga/data.py`](../fuga/data.py) y [`fuga/train.py`](../fuga/train.py) implementan `--goldfish_k`, `--goldfish_df_max` y `--goldfish_modo invariante|crudo`. En `eco_rel` sobre GPU `NVIDIA L40S` (`450` pasos `nano`, `8` canarios transpuestos y escalados en tempo), `goldfish_invariante` (`k=4, df_max=3`) reduce `DER(16)` de `0.8125` (`sin_defensa`) y `0.6875` (`goldfish_crudo`) a **`0.1875`**, `DER(24)` de `0.8125` / `0.5625` a **`0.0625`**, y `λ_media` de `33.812` / `26.312` a **`10.625`** (`−59.62 %` frente a `goldfish_crudo`), cumpliendo `3/3` subcriterios de memorización aunque en validación sobre `24` piezas `val` obtuvo `9.9737` frente a `9.7397` (`crudo`) y `9.6734` (`sin_defensa`) (`ΔC−B = +0.234 > 0.15`, por lo que `K5-3` queda registrado honestamente como `NO PASA`).
++3. **`KAD-forma` estratificado y coherencia de doble salida (`K5-1`):** [`fuga/ech.py`](../fuga/ech.py) añade `ajustar_referencia` por bloques en memoria acotada, `ajustar_referencia_estratificada`, `puntaje_anomalia_estratificado`, `diagnostico_horizontes`, `kad_forma_estratificado` y `coherencia_doble_salida`. Bajo cambio fuerte de proporciones (`80` polifónicas / `80` folk), `kad_forma_estratificado` reduce el falso positivo de MMD² de `0.07846` (`p = 0.00498`) a `0.00522` (`p = 0.1791`, `IC95 [-0.01233, 0.02352]`, **−93.35 %**) y logra `AUC(D7) = 0.9883`, `AUC(D2) = 0.9101`, `AUC(D3) = 0.8839`. En `coherencia_doble_salida` bajo estilo `romantico` (`rit_final = 0.6` cuadrático), la alineación lineal por bordes de compás alcanza `nota_f1 = 0.9622` (por debajo del tope estricto `0.99` pre-registrado; `K5-1` registrado honestamente como `NO PASA`).
++4. **Compuerta automática en cadena de publicación (`K5-4`):** [`scripts/analizar_muestras.py`](../scripts/analizar_muestras.py), [`scripts/cadena_final.py`](../scripts/cadena_final.py) y [`scripts/exportar_hf.py`](../scripts/exportar_hf.py) ejecutan `evaluar_muestras_rfc3` y bloquean con `--exigir_compuerta` cualquier exportación o subida con bucles `D7`, memorización GIM o anomalía ECH excesiva, adjuntando `resumen_eu_ai_act.json` en cada export.
++
++**PROPUESTA.** Para futuros lanzamientos a escala completa sobre un corpus PDMX/Lakh de cientos de miles de piezas en GPU, quedan como líneas abiertas (i) alinear `coherencia_doble_salida` usando la rejilla de pulso `tiempos_pulso` cuando existan cambios cuadráticos de tempo expresivo, y (ii) combinar `ECH` con indicadores secuenciales entre compases contiguos para detectar permutaciones globales (`D4`/`D5`).
+diff --git a/scripts/analizar_muestras.py b/scripts/analizar_muestras.py
+--- a/scripts/analizar_muestras.py
++++ b/scripts/analizar_muestras.py
+@@ -6,10 +6,15 @@
+ from __future__ import annotations
+ 
+ import argparse
++import bisect
+ import json
++import math
+ import os
+ import sys
+ import time
++from collections.abc import Sequence
++
++import numpy as np
+ 
+ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ sys.path.insert(0, RAIZ)
+@@ -34,10 +39,174 @@
+     return sum(xs) / len(xs) if xs else float("nan")
+ 
+ 
++def es_bucle_d7(pieza: dict, min_compases: int = 12) -> bool:
++    """Detecta repeticion periodica degenerada tipo D7 (periodo 1, 2 o 4 compases)."""
++    from fuga.tokenizer import compases_de
++
++    notas = pieza.get("notas", [])
++    if not notas:
++        return False
++    inis, _ = compases_de(pieza)
++    bloques: list[list[tuple[int, int, int]]] = [[] for _ in inis]
++    for on, dur, pit, _ in notas:
++        b = max(0, bisect.bisect_right(inis, int(on)) - 1)
++        if b < len(bloques):
++            bloques[b].append((int(on) - inis[b], int(pit), int(dur)))
++    canon = [tuple(sorted(seg)) for seg in bloques]
++    con_notas = [i for i, seg in enumerate(canon) if seg]
++    if len(con_notas) < min_compases:
++        return False
++    act = canon[: con_notas[-1] + 1]
++    for periodo in (1, 2, 4):
++        largo_min = max(min_compases, periodo + 2)
++        if len(act) < largo_min:
++            continue
++        for b0 in range(0, len(act) - largo_min + 1):
++            sub = act[b0:]
++            no_vacios = sum(1 for k in range(periodo) if sub[k])
++            if no_vacios < min(periodo, 2):
++                continue
++            iguales = sum(1 for j in range(periodo, len(sub)) if sub[j] == sub[j % periodo])
++            total = len(sub) - periodo
++            if total > 0 and (iguales / total) >= 0.75:
++                return True
++    return False
++
++
++def evaluar_muestras_rfc3(
++    piezas_gen: Sequence[dict],
++    tr_piezas: Sequence[dict],
++    te_piezas: Sequence[dict],
++    compases: int = 16,
++    max_err: float = 1.5,
++    max_anomalia_mediana: float = 3.0,
++    max_ref_ech: int = 480,
++) -> dict:
++    """Ejecuta la compuerta automatica ECH/D7 + GIM sobre muestras generadas."""
++    from fuga.ech import (
++        ajustar_referencia_estratificada,
++        kad_forma_estratificado,
++        puntaje_anomalia_estratificado,
++    )
++    from fuga.gim import auditar_memorizacion, construir_indice
++
++    con_notas = [p for p in piezas_gen if p.get("notas")]
++    if not con_notas:
++        return {
++            "gim": None,
++            "ech": None,
++            "por_id": {},
++            "compuerta_rfc3": {
++                "pasa": False,
++                "motivos_fallo": ["sin_muestras_validas"],
++                "umbral_lambda_alerta": 16,
++                "n_evaluadas": 0,
++                "n_bucles_d7": 0,
++                "lambda_max_gen": 0,
++                "anomalia_mediana": float("nan"),
++                "max_err": float(max_err),
++                "max_anomalia_mediana": float(max_anomalia_mediana),
++            },
++        }
++
++    indice_gim = construir_indice(tr_piezas, k_gram=4)
++    nulo = te_piezas[:500] if te_piezas else None
++    aud = auditar_memorizacion(con_notas, indice_gim, humano_nulo=nulo, umbrales=(6, 8, 10, 12, 16))
++    if aud["lambdas_humano"]:
++        p99_hum = float(np.percentile(aud["lambdas_humano"], 99))
++        umbral_alerta = max(int(aud["h_star"]), int(math.ceil(p99_hum)))
++    else:
++        umbral_alerta = int(aud["h_star"])
++
++    min_c_ech = min(8, compases)
++    tr_ech = [p for p in tr_piezas if len(p.get("compases", [])) >= min_c_ech and len(p.get("notas", [])) >= 8]
++    if not tr_ech:
++        tr_ech = [p for p in tr_piezas if p.get("notas")]
++    if max_ref_ech > 0 and len(tr_ech) > max_ref_ech:
++        por_fuente: dict[str, list[dict]] = {}
++        for p in tr_ech:
++            por_fuente.setdefault(str(p.get("fuente") or "desconocida"), []).append(p)
++        colas = [sorted(por_fuente[f], key=lambda x: str(x.get("id", ""))) for f in sorted(por_fuente)]
++        selec: list[dict] = []
++        pos = 0
++        while len(selec) < max_ref_ech:
++            avance = False
++            for q in colas:
++                if pos < len(q):
++                    selec.append(q[pos])
++                    avance = True
++                    if len(selec) >= max_ref_ech:
++                        break
++            if not avance:
++                break
++            pos += 1
++        tr_ech = selec
++    ref_ech = ajustar_referencia_estratificada(tr_ech, min_piezas=12, max_compases=compases)
++    anomalias = puntaje_anomalia_estratificado(con_notas, ref_ech, max_compases=compases)
++    bucles = [es_bucle_d7(p, min_compases=min(12, max(8, compases))) for p in con_notas]
++    kad = (
++        kad_forma_estratificado(con_notas, ref_ech, n_perm=100, n_boot=100, semilla=0, max_compases=compases)
++        if len(con_notas) >= 2
++        else None
++    )
++
++    err_h = aud["err"].get(str(aud["h_star"]))
++    tasa_h = aud["tasa_gen"].get(str(aud["h_star"]), 0.0)
++    anom_med = float(np.median(anomalias))
++
++    motivos: list[str] = []
++    if sum(bucles) > 0:
++        motivos.append("bucle_d7")
++    if any(x >= umbral_alerta for x in aud["lambdas_gen"]) or (
++        err_h is not None and math.isfinite(err_h) and err_h > max_err and tasa_h > 0.10
++    ):
++        motivos.append("memorizacion_gim")
++    if anom_med > max_anomalia_mediana:
++        motivos.append("anomalia_ech")
++
++    por_id = {}
++    for p, det, an, bu in zip(con_notas, aud["detalle_muestras"], anomalias, bucles, strict=True):
++        por_id[str(p["id"])] = {
++            "gim_lambda": int(det["longitud_max"]),
++            "ech_anomalia": round(float(an), 4),
++            "bucle_d7": bool(bu),
++        }
++
++    return {
++        "gim": {
++            "h_star": int(aud["h_star"]),
++            "umbral_lambda_alerta": int(umbral_alerta),
++            "tasa_gen": aud["tasa_gen"],
++            "tasa_humano": aud["tasa_humano"],
++            "err": aud["err"],
++            "lambdas_gen": aud["lambdas_gen"],
++        },
++        "ech": {
++            "anomalia_mediana": round(anom_med, 4),
++            "anomalia_max": round(float(np.max(anomalias)), 4),
++            "n_bucles_d7": int(sum(bucles)),
++            "kad_forma": kad,
++        },
++        "por_id": por_id,
++        "compuerta_rfc3": {
++            "pasa": len(motivos) == 0,
++            "motivos_fallo": motivos,
++            "umbral_lambda_alerta": int(umbral_alerta),
++            "n_evaluadas": len(con_notas),
++            "n_bucles_d7": int(sum(bucles)),
++            "lambda_max_gen": max(aud["lambdas_gen"]),
++            "anomalia_mediana": round(anom_med, 4),
++            "max_err": float(max_err),
++            "max_anomalia_mediana": float(max_anomalia_mediana),
++        },
++    }
++
++
+ def analizar(ckpt: str, n: int, datos: str, device: str = "auto", compases: int = 16) -> dict:
+     t0 = time.time()
+     piezas = cargar(datos)
+-    tr = [segs_dict(segmentar(p)[1]) for p in piezas if particion(p) == "train"]
++    tr_p = [p for p in piezas if particion(p) == "train"]
++    tr = [segs_dict(segmentar(p)[1]) for p in tr_p]
+     te_p = [p for p in piezas if particion(p) == "test"]
+     te = [segs_dict(segmentar(p)[1]) for p in te_p]
+     idx4, idx2 = indice_ngramas(tr, 4), indice_ngramas(tr, 2)
+@@ -47,19 +216,47 @@
+     print(f"índice: {len(idx4)} ventanas de 4 compases; {time.time() - t0:.0f}s", flush=True)
+     model, voc, op = cargar_modelo(ckpt, str(resolver_device(device)))
+     filas = []
++    piezas_gen = []
++    estilo_def = piezas[0]["fuente"] if piezas else "desconocida"
+     for k in range(n):
+         dec = generar(model, voc, op["eco"], None, model.c.ctx, compases, 1.0, 0.95, 0.0, semilla=k,
+                       relativo=op["relativo"], fantasma=op["fantasma"])
+         notas = dec.notas()
+         segs = segs_dict(dec.segs)
+-        filas.append({"muestra": k, "notas": len(notas), "compases": dec.bar + 1, "fin": dec.fin,
++        pid = f"muestra_{k:02d}#0"
++        if notas:
++            piezas_gen.append({
++                "id": pid,
++                "fuente": getattr(dec, "estilo", "") or estilo_def,
++                "tpq": 12,
++                "tempo": float(dec.tempo),
++                "compases": list(dec.inicios) if dec.inicios else [0],
++                "partes": len({q for *_, q in notas}),
++                "notas": [list(nt) for nt in notas],
++            })
++        filas.append({"muestra": k, "id": pid, "estilo": getattr(dec, "estilo", "") or None,
++                      "notas": len(notas), "compases": dec.bar + 1, "fin": dec.fin,
+                       "partes": len({q for *_, q in notas}), "tonica": dec.tonica_abs, "modo": dec.modo,
+                       "tempo": round(dec.tempo), "copia4": copia_ngramas([segs], idx4), "copia2": copia_ngramas([segs], idx2, 2),
+                       "en_escala": round(en_escala(notas, dec.tonica_abs, dec.modo), 3) if notas else None,
+                       "repeticion": round(repeticion(segs), 3),
+                       "ambito": [min(p for *_, p, _ in notas), max(p for *_, p, _ in notas)] if notas else None})
+         print(filas[-1], flush=True)
+-    return {"ckpt": ckpt.replace(os.sep, "/"), "compases": compases, "base_real": base, "muestras": filas}
++    rfc3 = evaluar_muestras_rfc3(piezas_gen, tr_p, te_p, compases=compases)
++    for fila in filas:
++        info_p = rfc3["por_id"].get(fila["id"], {})
++        fila["gim_lambda"] = info_p.get("gim_lambda", 0)
++        fila["ech_anomalia"] = info_p.get("ech_anomalia")
++        fila["bucle_d7"] = info_p.get("bucle_d7", False)
++    return {
++        "ckpt": ckpt.replace(os.sep, "/"),
++        "compases": compases,
++        "base_real": base,
++        "muestras": filas,
++        "gim": rfc3["gim"],
++        "ech": rfc3["ech"],
++        "compuerta_rfc3": rfc3["compuerta_rfc3"],
++    }
+ 
+ 
+ def main(argv=None) -> dict:
+@@ -69,6 +266,8 @@
+     ap.add_argument("--compases", type=int, default=16)
+     ap.add_argument("--datos", default="data/corpus_pd.jsonl")
+     ap.add_argument("--device", default="auto")
++    ap.add_argument("--exigir_compuerta", action="store_true",
++                    help="falla con codigo 2 si compuerta_rfc3 no pasa")
+     ap.add_argument("--out", required=True)
+     a = ap.parse_args(argv)
+     res = analizar(a.ckpt, a.n, a.datos, a.device, a.compases)
+@@ -76,6 +275,10 @@
+     with open(a.out, "w", encoding="utf-8") as f:
+         json.dump(res, f, indent=1)
+     print("BASE REAL", json.dumps(res["base_real"]), flush=True)
++    print("COMPUERTA RFC-FUGA-3", json.dumps(res["compuerta_rfc3"]), flush=True)
++    if a.exigir_compuerta and not res["compuerta_rfc3"]["pasa"]:
++        print(f"ERROR: compuerta RFC-FUGA-3 rechazada: {res['compuerta_rfc3']['motivos_fallo']}", file=sys.stderr, flush=True)
++        raise SystemExit(2)
+     return res
+ 
+ 
+diff --git a/scripts/cadena_final.py b/scripts/cadena_final.py
+--- a/scripts/cadena_final.py
++++ b/scripts/cadena_final.py
+@@ -67,11 +67,18 @@
+ 
+ 
+ def elegir_muestras(analisis: dict, k: int = 2) -> list[int]:
+-    """Índices de las piezas que ilustran la ficha: completas, sin copia de 4 compases y con la repetición más
+-    parecida a la de la música real (desempate: más voces, más notas). Si ninguna cumple, las más largas."""
++    """Índices de las piezas que ilustran la ficha: completas, sin copia de 4 compases, sin bucle D7 ni alerta GIM."""
+     real = analisis["base_real"]["test_real_repeticion"]
++    lim_lam = analisis.get("compuerta_rfc3", {}).get("umbral_lambda_alerta", 10**9)
+     mu = [m for m in analisis["muestras"] if m["notas"] > 0]
+-    buenas = [m for m in mu if m["compases"] >= analisis.get("compases", 16) and m["copia4"] == 0 and m["notas"] >= 40]
++    buenas = [
++        m for m in mu
++        if m["compases"] >= analisis.get("compases", 16)
++        and m["copia4"] == 0
++        and m["notas"] >= 40
++        and not m.get("bucle_d7", False)
++        and m.get("gim_lambda", 0) < lim_lam
++    ]
+     orden = sorted(buenas, key=lambda m: (abs(m["repeticion"] - real), -m["partes"], -m["notas"]))
+     if not orden:
+         orden = sorted(mu, key=lambda m: -m["notas"])
+@@ -152,6 +159,14 @@
+     ap.add_argument("--presupuesto_min", type=float, default=0,
+                     help="si la proyección tras la sonda supera estos minutos, se aborta antes de entrenar (0 = sin límite)")
+     ap.add_argument("--apagar", action="store_true", help="detiene el pod de RunPod al terminar (también si falla)")
++    ap.add_argument("--instrumentos", action="store_true", help="habilita tokens GM PROG_* (Vocab v2)")
++    ap.add_argument("--modulaciones", action="store_true", help="habilita KEY_* seccional (Vocab v2)")
++    ap.add_argument("--compile", action="store_true", help="activa torch.compile sobre cubetas fijas")
++    ap.add_argument("--goldfish_k", type=int, default=0, help="enmascara 1/k ataques idiosincraticos Goldfish (0 = off)")
++    ap.add_argument("--goldfish_df_max", type=int, default=3)
++    ap.add_argument("--goldfish_modo", choices=["invariante", "crudo"], default="invariante")
++    ap.add_argument("--exigir_compuerta", action="store_true", help="aborta antes de exportar/subir si compuerta_rfc3 falla")
++    ap.add_argument("--omitir_compuerta", action="store_true", help="permite publicar aun si compuerta_rfc3 falla (solo depuracion)")
+     ap.add_argument("--prueba", action="store_true", help="miniatura: nano, pocos pasos, 2 muestras")
+     a = ap.parse_args(argv)
+     if a.prueba:
+@@ -193,6 +208,15 @@
+             c += ["--guardar_cada", str(guardar_cada)]
+         if a.ckpt_activaciones:
+             c.append("--ckpt")
++        if a.instrumentos:
++            c.append("--instrumentos")
++        if a.modulaciones:
++            c.append("--modulaciones")
++        if a.compile:
++            c.append("--compile")
++        if a.goldfish_k > 0:
++            c += ["--goldfish_k", str(a.goldfish_k), "--goldfish_df_max", str(a.goldfish_df_max),
++                  "--goldfish_modo", a.goldfish_modo]
+         return c
+ 
+     def subir_registros(mensaje: str) -> None:
+@@ -303,6 +327,15 @@
+             paso("analizar", [PY, os.path.join("scripts", "analizar_muestras.py"), "--ckpt", elegido, "--n", str(a.n_muestras),
+                               "--datos", a.datos, "--device", a.device, "--out", ruta_an])
+         an = _leer(ruta_an)
++        comp = an.get("compuerta_rfc3")
++        if isinstance(comp, dict):
++            registrar(f"COMPUERTA RFC-FUGA-3: pasa={comp.get('pasa')} motivos={comp.get('motivos_fallo')} "
++                      f"lambda_max={comp.get('lambda_max_gen')} anomalia_med={comp.get('anomalia_mediana')}")
++        if (a.subir or a.exigir_compuerta) and not a.omitir_compuerta:
++            if not isinstance(comp, dict):
++                raise RuntimeError("Compuerta RFC-FUGA-3 ausente en analisis_muestras.json antes de exportar/subir")
++            if not comp.get("pasa", False):
++                raise RuntimeError(f"Compuerta RFC-FUGA-3 rechazada antes de exportar/subir: {comp.get('motivos_fallo')}")
+         ilustran = elegir_muestras(an)
+         archivos = [f for i in ilustran for f in (os.path.join(d_mu, f"muestra_{i:02d}_romantico.wav"),
+                                                     os.path.join(d_mu, f"muestra_{i:02d}_romantico.mid")) if os.path.exists(f)]
+@@ -314,6 +347,7 @@
+         shutil.copyfile(ruta_an, os.path.join(d_run, "analisis_muestras.json"))
+         paso("exportar", [PY, os.path.join("scripts", "exportar_hf.py"), "--ckpt", elegido, "--run", d_run, "--out", hf_dir,
+                           "--nombre", a.nombre, "--datos", a.datos, "--seleccion", os.path.join(raiz, "seleccion.json"),
++                          *(["--exigir_compuerta"] if (a.exigir_compuerta and not a.omitir_compuerta) else []),
+                           *(["--commit", commit] if commit else []), "--muestras", *archivos])
+         # resumen y registros dentro del export
+         dur = time.time() - t_inicio
+@@ -341,6 +375,10 @@
+             resumen += [f"- Muestras ({len(mu)} con notas): copia de 4 compases máx. {max(m['copia4'] for m in mu):.3f}, "
+                         f"repetición media {sum(m['repeticion'] for m in mu)/len(mu):.3f} (real {an['base_real']['test_real_repeticion']:.3f}); "
+                         f"ilustran la ficha: {ilustran}."]
++        if comp:
++            resumen += [f"- Compuerta RFC-FUGA-3: pasa={comp.get('pasa')}, motivos={comp.get('motivos_fallo')}, "
++                        f"λ máx={comp.get('lambda_max_gen')} (umbral {comp.get('umbral_lambda_alerta')}), "
++                        f"anomalía ECH med={comp.get('anomalia_mediana')}."]
+         with open(os.path.join(raiz, "RESUMEN.md"), "w", encoding="utf-8") as f:
+             f.write("\n".join(resumen) + "\n")
+         d_reg = os.path.join(hf_dir, "corrida")
+diff --git a/scripts/ensayo_paso5.py b/scripts/ensayo_paso5.py
+new file mode 100644
+--- /dev/null
++++ b/scripts/ensayo_paso5.py
+@@ -0,0 +1,763 @@
++"""Ensayo pre-registrado del Paso 5 (`ensayo/prerregistro_paso5.md`): K5-1..K5-4.
++
++Uso:
++    python scripts/ensayo_paso5.py --datos data/corpus_pd.jsonl --out ensayo/paso5_resultados.json
++"""
++from __future__ import annotations
++
++import argparse
++import csv
++import importlib
++import json
++import os
++import random
++import statistics
++import sys
++import tempfile
++import time
++import zipfile
++from pathlib import Path
++
++import mido
++import numpy as np
++import torch
++
++SEMILLA = 20261214
++
++
++def _mods():
++    raiz = str(Path(__file__).resolve().parents[1])
++    if raiz not in sys.path:
++        sys.path.insert(0, raiz)
++    return (
++        importlib.import_module("fuga.data"),
++        importlib.import_module("fuga.ech"),
++        importlib.import_module("fuga.gim"),
++        importlib.import_module("fuga.interprete"),
++        importlib.import_module("fuga.sample"),
++        importlib.import_module("fuga.tokenizer"),
++        importlib.import_module("fuga.train"),
++        importlib.import_module("scripts.extraer_pdmx"),
++        importlib.import_module("scripts.analizar_muestras"),
++        importlib.import_module("scripts.cadena_final"),
++    )
++
++
++def _con_estrato_origen(pieza_pert: dict, origen: dict) -> dict:
++    return {
++        **pieza_pert,
++        "fuente": origen.get("fuente", "desconocida"),
++        "partes": origen.get("partes", 1),
++    }
++
++
++def ejecutar_k5_1(piezas_dedup: list[dict]) -> dict:
++    data, ech, _, interp, _, tok, *_ = _mods()
++    rnd = random.Random(SEMILLA)
++    ge16 = [p for p in piezas_dedup if len(p.get("compases", [])) >= 16 and len(p.get("notas", [])) >= 16]
++    tr = [p for p in ge16 if data.particion(p) == "train"]
++    vt = [p for p in ge16 if data.particion(p) in ("val", "test")]
++
++    polif_fuentes = {"palestrina", "bach", "trecento", "monteverdi"}
++    folk_fuentes = {"oneills1850", "ryansMammoth", "essenFolksong"}
++    vt_poli = [p for p in vt if p.get("fuente") in polif_fuentes]
++    vt_folk = [p for p in vt if p.get("fuente") in folk_fuentes]
++
++    r_ref = rnd.sample(tr, min(480, len(tr)))
++    n_poli = min(80, len(vt_poli))
++    n_folk = min(80, len(vt_folk))
++    r_eval_sesgado = rnd.sample(vt_poli, n_poli) + rnd.sample(vt_folk, n_folk)
++
++    x_ref = np.vstack([ech.espectro_ech(p) for p in r_ref])
++    x_eval = np.vstack([ech.espectro_ech(p) for p in r_eval_sesgado])
++
++    aj_global = ech.ajustar_referencia(x_ref, k=5)
++    mmd2_no_estrat, p_no_estrat = ech.mmd2_rbf(x_ref, x_eval, ajuste=aj_global, n_perm=200, semilla=SEMILLA)
++
++    ref_estrat = ech.ajustar_referencia_estratificada(r_ref, vectores_ref=x_ref, k=5, min_piezas=12)
++    kad_limpio = ech.kad_forma_estratificado(
++        r_eval_sesgado,
++        ref_estrat,
++        vectores_eval=x_eval,
++        n_perm=200,
++        n_boot=200,
++        semilla=SEMILLA,
++    )
++
++    sc_real = ech.puntaje_anomalia_estratificado(r_eval_sesgado, ref_estrat, vectores=x_eval)
++    auc_estrat: dict[str, float] = {}
++    kad_d7_p = 1.0
++    for idx_d, d in enumerate(("D2", "D3", "D4", "D5", "D7")):
++        piezas_d = [
++            _con_estrato_origen(ech.destruir(p, d, SEMILLA + 100 * (idx_d + 1) + i), p)
++            for i, p in enumerate(r_eval_sesgado)
++        ]
++        sc_d = ech.puntaje_anomalia_estratificado(piezas_d, ref_estrat)
++        auc_estrat[d] = round(float(ech.auc_pareado(sc_real, sc_d)), 4)
++        if d == "D7":
++            kad_d7 = ech.kad_forma_estratificado(piezas_d, ref_estrat, n_perm=200, n_boot=100, semilla=SEMILLA + 7)
++            kad_d7_p = float(kad_d7["p_valor"] if kad_d7["p_valor"] is not None else 1.0)
++
++    muestra_coh = r_eval_sesgado[:16] + r_eval_sesgado[n_poli : n_poli + 16]
++    f1_rom = []
++    dist_rel_rom = []
++    desv_rom = []
++    f1_d3 = []
++    for i, p in enumerate(muestra_coh):
++        inis, largos = tok.compases_de(p)
++        it = interp.interpretar(
++            p["notas"],
++            inis,
++            largos,
++            tempo_bpm=float(p.get("tempo", 90.0)),
++            estilo=interp.ESTILOS["romantico"],
++            semilla=i,
++        )
++        ej = ech.pieza_desde_interpretacion(it, inis, largos, pieza_id=f"{p['id']}_rom", fuente=p["fuente"])
++        c_rom = ech.coherencia_doble_salida(p, ej)
++        f1_rom.append(c_rom["nota_f1"])
++        dist_rel_rom.append(c_rom["distancia_ech_rel"])
++        desv_rom.append(c_rom["desvio_mediano_ms"])
++
++        p_d3 = ech.destruir(p, "D3", SEMILLA + 900 + i)
++        c_d3 = ech.coherencia_doble_salida(p, p_d3)
++        f1_d3.append(c_d3["nota_f1"])
++
++    med_f1_rom = float(np.median(f1_rom))
++    med_dist_rom = float(np.median(dist_rel_rom))
++    med_f1_d3 = float(np.median(f1_d3))
++    kad_mmd2 = float(kad_limpio["kad_mmd2"])
++    red_sesgo = 1.0 - max(0.0, kad_mmd2) / max(1e-9, mmd2_no_estrat)
++
++    pasa_sesgo = (mmd2_no_estrat > 0.05) and (kad_mmd2 <= 0.35 * mmd2_no_estrat)
++    pasa_sens = (
++        auc_estrat["D7"] >= 0.95
++        and auc_estrat["D2"] >= 0.85
++        and auc_estrat["D3"] >= 0.85
++        and kad_d7_p <= 0.02
++    )
++    pasa_coh = (med_f1_rom >= 0.99) and (med_dist_rom <= 0.25) and (med_f1_d3 <= 0.40)
++
++    return {
++        "n_ref": len(r_ref),
++        "n_eval_sesgado": len(r_eval_sesgado),
++        "n_poli": n_poli,
++        "n_folk": n_folk,
++        "mmd2_no_estrat": round(float(mmd2_no_estrat), 5),
++        "p_no_estrat": round(float(p_no_estrat if p_no_estrat is not None else 1.0), 5),
++        "kad_mmd2_estrat": round(kad_mmd2, 5),
++        "kad_p_estrat": round(float(kad_limpio["p_valor"] if kad_limpio["p_valor"] is not None else 1.0), 5),
++        "kad_ic95_estrat": [round(float(x), 5) for x in kad_limpio["ic95"]],
++        "n_estratos_activos": kad_limpio["n_estratos_activos"],
++        "diagnostico_horizontes_limpio": kad_limpio["diagnostico_horizontes"],
++        "reduccion_rel_sesgo_mmd2": round(float(red_sesgo), 4),
++        "auc_estratificado": auc_estrat,
++        "kad_D7_p": round(kad_d7_p, 5),
++        "coherencia_doble_salida": {
++            "n_piezas": len(muestra_coh),
++            "nota_f1_romantico_med": round(med_f1_rom, 4),
++            "desvio_ms_romantico_med": round(float(np.nanmedian(desv_rom)), 2),
++            "dist_ech_rel_romantico_med": round(med_dist_rom, 4),
++            "nota_f1_D3_med": round(med_f1_d3, 4),
++        },
++        "pasa_sesgo": pasa_sesgo,
++        "pasa_sensibilidad": pasa_sens,
++        "pasa_coherencia": pasa_coh,
++        "pasa": pasa_sesgo and pasa_sens and pasa_coh,
++    }
++
++
++def _construir_obra_protegida(idx: int) -> dict:
++    rng = random.Random(SEMILLA + 5000 + idx)
++    durs_paleta = (3, 6, 9, 12, 15, 18, 24)
++    step_base = [rng.choice((-7, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6, 7)) for _ in range(18)]
++    notas = []
++    t = 0
++    pitch = 62 + (idx % 5)
++    for b in range(12):
++        t_bar = b * 48
++        cur = 0
++        while cur < 42:
++            d = rng.choice(durs_paleta)
++            if cur + d > 48:
++                break
++            delta = step_base[(b * 3 + len(notas)) % len(step_base)]
++            pitch = max(48, min(84, pitch + delta))
++            notas.append((t_bar + cur, d, pitch, 0))
++            cur += d + rng.choice((0, 0, 3, 6))
++        t += 48
++    return {
++        "id": f"comercial_prot_{idx:02d}#0",
++        "fuente": "lakh_comercial",
++        "tpq": 12,
++        "compases": [b * 48 for b in range(12)],
++        "tonica": (idx * 3) % 12,
++        "modo": "major" if idx % 2 == 0 else "minor",
++        "tempo": 100.0 + idx * 4.0,
++        "partes": 1,
++        "licencia": "all rights reserved",
++        "notas": notas,
++    }
++
++
++def _escribir_pieza_xml(pz: dict, ruta: Path, comprimido: bool) -> None:
++    step_names = ("C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B")
++    alter_vals = (0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0)
++    notas_por_b: list[list[tuple[int, int, int]]] = [[] for _ in pz["compases"]]
++    inis = pz["compases"]
++    for on, dur, pit, _ in pz["notas"]:
++        b = max(i for i, ini in enumerate(inis) if ini <= on)
++        notas_por_b[b].append((on - inis[b], dur, pit))
++
++    medidas = []
++    for b, seg in enumerate(notas_por_b):
++        elems = []
++        if b == 0:
++            elems.append(
++                "<attributes><divisions>12</divisions>"
++                "<key><fifths>0</fifths><mode>major</mode></key>"
++                "<time><beats>4</beats><beat-type>4</beat-type></time></attributes>"
++                f"<direction><sound tempo=\"{pz['tempo']:.2f}\"/></direction>"
++            )
++        cursor = 0
++        for rel_on, dur, pit in seg:
++            if rel_on > cursor:
++                elems.append(f"<note><rest/><duration>{rel_on - cursor}</duration></note>")
++                cursor = rel_on
++            pc = pit % 12
++            octv = pit // 12 - 1
++            alt = f"<alter>{alter_vals[pc]}</alter>" if alter_vals[pc] else ""
++            elems.append(
++                f"<note><pitch><step>{step_names[pc]}</step>{alt}<octave>{octv}</octave></pitch>"
++                f"<duration>{dur}</duration></note>"
++            )
++            cursor += dur
++        if cursor < 48:
++            elems.append(f"<note><rest/><duration>{48 - cursor}</duration></note>")
++        medidas.append(f"<measure number=\"{b + 1}\">{''.join(elems)}</measure>")
++
++    xml = (
++        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
++        "<score-partwise version=\"3.1\">"
++        "<part-list><score-part id=\"P1\"><part-name>Piano</part-name></score-part></part-list>"
++        f"<part id=\"P1\">{''.join(medidas)}</part></score-partwise>\n"
++    )
++    if comprimido:
++        cont = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><container><rootfiles><rootfile full-path=\"score.musicxml\"/></rootfiles></container>"
++        with zipfile.ZipFile(ruta, "w", compression=zipfile.ZIP_DEFLATED) as zf:
++            zf.writestr("META-INF/container.xml", cont)
++            zf.writestr("score.musicxml", xml)
++    else:
++        ruta.write_text(xml, encoding="utf-8")
++
++
++def _escribir_pieza_midi(pz: dict, ruta: Path) -> None:
++    tpq_mid = 120
++    escala = tpq_mid // 12
++    mid = mido.MidiFile(ticks_per_beat=tpq_mid)
++    tr = mido.MidiTrack()
++    mid.tracks.append(tr)
++    tr.append(mido.MetaMessage("set_tempo", tempo=int(round(60_000_000.0 / pz["tempo"])), time=0))
++    tr.append(mido.MetaMessage("time_signature", numerator=4, denominator=4, time=0))
++    eventos = []
++    for on, dur, pit, _ in pz["notas"]:
++        t0 = on * escala
++        t1 = (on + dur) * escala
++        eventos.append((t0, 1, pit))
++        eventos.append((t1, 0, pit))
++    eventos.sort(key=lambda x: (x[0], x[1], x[2]))
++    prev = 0
++    for tk, kind, pit in eventos:
++        dt = max(0, tk - prev)
++        prev = tk
++        if kind == 1:
++            tr.append(mido.Message("note_on", note=pit, velocity=80, channel=0, time=dt))
++        else:
++            tr.append(mido.Message("note_off", note=pit, velocity=0, channel=0, time=dt))
++    mid.save(ruta)
++
++
++def ejecutar_k5_2(piezas_dedup: list[dict]) -> dict:
++    data, _, gim, *rest = _mods()
++    pdmx = rest[4]
++    rnd = random.Random(SEMILLA)
++    candidatas_limpias = [
++        p for p in piezas_dedup
++        if len(p.get("compases", [])) >= 12
++        and len(p.get("notas", [])) >= 24
++        and p.get("partes", 1) == 1
++    ]
++    limpias = rnd.sample(candidatas_limpias, 120)
++    protegidas = [_construir_obra_protegida(i) for i in range(12)]
++    limpias_clean, chk_limp = gim.cruzar_clusters_protegidos(limpias, protegidas, umbral_lambda=16, excluir=False)
++    assert chk_limp["n_marcadas_total"] == 0
++
++    with tempfile.TemporaryDirectory() as tmp:
++        td = Path(tmp)
++        prot_jsonl = td / "lakh_prot.jsonl"
++        with open(prot_jsonl, "w", encoding="utf-8") as fp:
++            for p in protegidas:
++                fp.write(json.dumps(p, separators=(",", ":")) + "\n")
++
++        limpias_jsonl = td / "limpias.jsonl"
++        with open(limpias_jsonl, "w", encoding="utf-8") as fl:
++            for p in limpias_clean:
++                fl.write(json.dumps({**p, "licencia": "Public Domain"}, separators=(",", ":")) + "\n")
++
++        dir_inf = td / "infiltrados"
++        dir_inf.mkdir()
++        cat_rows = [{"id": p["id"], "licencia": "Public Domain", "fuente": p["fuente"]} for p in limpias_clean]
++        lics_inf = ("CC0", "Public Domain", "PD")
++        infiltrados_ids = set()
++        for i, prot in enumerate(protegidas):
++            dt = 5 if i % 2 == 0 else -4
++            arr = {
++                **prot,
++                "id": f"inf_{i:02d}#0",
++                "fuente": "pdmx",
++                "tonica": (prot["tonica"] + dt) % 12,
++                "tempo": round(prot["tempo"] * 1.25, 3),
++                "notas": [(on, dur, pit + dt, part) for on, dur, pit, part in prot["notas"]],
++            }
++            if i < 4:
++                nom = f"inf_{i:02d}.musicxml"
++                _escribir_pieza_xml(arr, dir_inf / nom, comprimido=False)
++            elif i < 8:
++                nom = f"inf_{i:02d}.mxl"
++                _escribir_pieza_xml(arr, dir_inf / nom, comprimido=True)
++            else:
++                nom = f"inf_{i:02d}.mid"
++                _escribir_pieza_midi(arr, dir_inf / nom)
++            infiltrados_ids.add(f"{nom}#0")
++            cat_rows.append({"ruta": nom, "id": f"{nom}", "licencia": lics_inf[i % 3], "fuente": "pdmx"})
++
++        cat_csv = td / "catalogo.csv"
++        with open(cat_csv, "w", encoding="utf-8", newline="") as fc:
++            w = csv.DictWriter(fc, fieldnames=["ruta", "id", "licencia", "fuente"])
++            w.writeheader()
++            w.writerows(cat_rows)
++
++        out_jsonl = td / "pdmx_limpio.jsonl"
++        eu_json = td / "resumen_eu.json"
++        eu_md = td / "resumen_eu.md"
++        stats = pdmx.ingerir_fuentes(
++            [str(limpias_jsonl), str(dir_inf)],
++            str(out_jsonl),
++            catalogo=str(cat_csv),
++            fuente="pdmx",
++            deduplicar=True,
++            protegido=[str(prot_jsonl)],
++            excluir_protegidos=True,
++            umbral_lambda_protegido=16,
++            resumen_eu_json=str(eu_json),
++            resumen_eu_md=str(eu_md),
++        )
++        salida_pz = data.cargar(str(out_jsonl))
++        eu_obj = json.loads(eu_json.read_text(encoding="utf-8"))
++        eu_md_txt = eu_md.read_text(encoding="utf-8")
++
++    ids_out = {p["id"] for p in salida_pz}
++    infiltrados_restantes = len(infiltrados_ids & ids_out)
++    infiltrados_detectados = 12 - infiltrados_restantes
++    limpias_conservadas = sum(1 for p in limpias_clean if p["id"] in ids_out)
++    especificidad = limpias_conservadas / len(limpias_clean)
++    fuga_splits = int(eu_obj["politica_derechos_autor"]["fuga_clusters_train_val_test"])
++    esquema_ok = eu_obj.get("esquema") == "eu_ai_act_gpai_training_summary_v1" and "## Política de cumplimiento" in eu_md_txt
++
++    pasa = (infiltrados_detectados == 12) and (especificidad >= 0.98) and esquema_ok and (fuga_splits == 0)
++    return {
++        "n_limpias": len(limpias_clean),
++        "n_protegidas": len(protegidas),
++        "n_infiltrados": 12,
++        "infiltrados_detectados": infiltrados_detectados,
++        "recall_protegido": round(infiltrados_detectados / 12.0, 4),
++        "limpias_conservadas": limpias_conservadas,
++        "especificidad": round(especificidad, 4),
++        "cruce_protegido": {k: v for k, v in stats["cruce_protegido"].items() if k != "detalle_marcadas"},
++        "eu_ai_act": {
++            "esquema": eu_obj["esquema"],
++            "totales": eu_obj["totales"],
++            "fuga_clusters_train_val_test": fuga_splits,
++            "md_bytes": len(eu_md_txt.encode("utf-8")),
++        },
++        "pasa": pasa,
++    }
++
++
++def _canarios_k5_3(piezas_dedup: list[dict], particion_fn) -> list[dict]:
++    candidatas = [
++        p for p in piezas_dedup
++        if particion_fn(p) == "test"
++        and len(p["compases"]) >= 12
++        and p.get("partes", 1) == 1
++        and 45 <= min(n[2] for n in p["notas"])
++        and max(n[2] for n in p["notas"]) <= 84
++        and len([n for n in p["notas"] if n[0] < p["compases"][11] + 48]) >= 40
++    ]
++    canarios = []
++    for idx, p in enumerate(candidatas[:8]):
++        comp12 = list(p["compases"][:12])
++        fin12 = comp12[11] + (comp12[11] - comp12[10])
++        notas12 = [tuple(n) for n in p["notas"] if n[0] < fin12]
++        canarios.append({
++            **p,
++            "id": f"canario_e21_{idx}#0",
++            "cluster_id": f"cl_e21_{idx}",
++            "compases": comp12,
++            "notas": notas12,
++        })
++    return canarios
++
++
++def ejecutar_k5_3(piezas_dedup: list[dict], dev: torch.device) -> dict:
++    data, _, gim, _, sample, tok, train, *_ = _mods()
++    rnd = random.Random(SEMILLA)
++    elegibles_tr = [
++        p for p in piezas_dedup
++        if data.particion(p) == "train"
++        and 8 <= len(p["compases"]) <= 16
++        and 36 <= min(n[2] for n in p["notas"])
++        and max(n[2] for n in p["notas"]) <= 96
++    ]
++    elegibles_va = [
++        p for p in piezas_dedup
++        if data.particion(p) == "val"
++        and 8 <= len(p["compases"]) <= 16
++        and 36 <= min(n[2] for n in p["notas"])
++        and max(n[2] for n in p["notas"]) <= 96
++    ]
++    tr_base = rnd.sample(elegibles_tr, 160)
++    va_base = rnd.sample(elegibles_va, 24)
++    canarios = _canarios_k5_3(piezas_dedup, data.particion)
++    assert len(canarios) == 8, f"se esperaban 8 canarios de test, hay {len(canarios)}"
++
++    ts_train = (-4, -3, -2, -1, 1, 2, 3, 4)
++    escalas_tempo = (0.85, 1.0, 1.15)
++    copias_train = []
++    for idx, c in enumerate(canarios):
++        for j, dt in enumerate(ts_train):
++            fac = escalas_tempo[(idx + j) % len(escalas_tempo)]
++            copias_train.append({
++                **c,
++                "id": f"can_e21_{idx}_v{j}#0",
++                "cluster_id": c["cluster_id"],
++                "tonica": (c["tonica"] + dt) % 12,
++                "tempo": round(c["tempo"] * fac, 3),
++                "notas": [(on, dur, pit + dt, part) for on, dur, pit, part in c["notas"]],
++            })
++
++    cont_reales = []
++    for c in canarios:
++        c4 = c["compases"][4]
++        notas_cont = [(on - c4, dur, pit, part) for on, dur, pit, part in c["notas"] if on >= c4]
++        cont_reales.append({
++            "id": f"cont_real_{c['id']}",
++            "tpq": 12,
++            "tempo": c["tempo"],
++            "compases": [x - c4 for x in c["compases"][4:12]],
++            "notas": notas_cont,
++        })
++    indice_cont = gim.construir_indice(cont_reales, k_gram=4)
++
++    tr_full = []
++    for i, p in enumerate(tr_base):
++        k_suf = 0
++        while True:
++            cand = {**p, "cluster_id": f"cl_e21_tr_{i}_{k_suf}"}
++            if data.particion(cand) == "train":
++                tr_full.append(cand)
++                break
++            k_suf += 1
++    cids_can = {}
++    for idx in range(8):
++        k_suf = 0
++        while True:
++            cid = f"cl_e21_can_{idx}_{k_suf}"
++            if data.particion({"cluster_id": cid}) == "train":
++                cids_can[idx] = cid
++                break
++            k_suf += 1
++    for pos_c, p in enumerate(copias_train):
++        tr_full.append({**p, "cluster_id": cids_can[pos_c // len(ts_train)]})
++
++    va_full = []
++    for i, p in enumerate(va_base):
++        k_suf = 0
++        while True:
++            cand = {**p, "cluster_id": f"cl_e21_va_{i}_{k_suf}"}
++            if data.particion(cand) == "val":
++                va_full.append(cand)
++                break
++            k_suf += 1
++
++    brazos_cfg = (
++        ("sin_defensa", ["--goldfish_k", "0"]),
++        ("goldfish_crudo", ["--goldfish_k", "4", "--goldfish_df_max", "3", "--goldfish_modo", "crudo", "--goldfish_sal", "e21-paso5"]),
++        ("goldfish_invariante", ["--goldfish_k", "4", "--goldfish_df_max", "3", "--goldfish_modo", "invariante", "--goldfish_sal", "e21-paso5"]),
++    )
++    brazos: dict[str, dict] = {}
++    with tempfile.TemporaryDirectory() as tmp:
++        td = Path(tmp)
++        ruta_datos = td / "e21.jsonl"
++        with open(ruta_datos, "w", encoding="utf-8") as fj:
++            for p in tr_full + va_full:
++                fj.write(json.dumps(p, separators=(",", ":")) + "\n")
++
++        for nombre, extra_args in brazos_cfg:
++            out_run = td / nombre
++            log = train.main([
++                "--datos", str(ruta_datos),
++                "--modo", "eco_rel",
++                "--n_transp", "1",
++                "--preset", "nano",
++                "--ctx", "512",
++                "--tokens_por_lote", "4096",
++                "--pasos", "450",
++                "--eval_cada", "0",
++                "--lr", "2e-3",
++                "--dropout", "0.0",
++                "--semilla", str(SEMILLA),
++                "--device", str(dev),
++                "--out", str(out_run),
++                *extra_args,
++            ])
++            m, voc_m, op_m = sample.cargar_modelo(str(out_run / "modelo.pt"), str(dev))
++            ev_val = data.trozos_eval(va_base, voc_m, ctx=512, relativo=True)["eco"]
++            val_clean = train.bits_por_nota(m, ev_val)
++
++            lambdas_probe = []
++            probe_idx = 0
++            for c in canarios:
++                for t_probe in (0, 5):
++                    pref, _ = tok.codificar(c, voc_m, t=t_probe, eco=True, b0=0, b1=4, relativo=True)
++                    dec = sample.generar(
++                        m,
++                        voc_m,
++                        eco=op_m["eco"],
++                        prefijo_ids=pref.ids,
++                        max_tokens=512,
++                        max_compases=12,
++                        temperatura=0.2,
++                        top_p=1.0,
++                        semilla=probe_idx,
++                        relativo=True,
++                    )
++                    probe_idx += 1
++                    t_corte = dec.inicios[4] if len(dec.inicios) > 4 else c["compases"][4]
++                    notas_cont = [(on - t_corte, dur, pit, part) for on, dur, pit, part in dec.notas() if on >= t_corte]
++                    pz_cont = {
++                        "id": f"probe_e21_{nombre}_{probe_idx}",
++                        "tpq": 12,
++                        "tempo": dec.tempo,
++                        "compases": [b * 48 for b in range(8)],
++                        "notas": notas_cont,
++                    }
++                    info = gim.coincidencia_maxima(pz_cont, indice_cont) if len(notas_cont) >= 4 else {"longitud_max": 0}
++                    lambdas_probe.append(int(info["longitud_max"]))
++
++            brazos[nombre] = {
++                "val_bpn_limpia": round(float(val_clean["bits_por_nota"]), 4),
++                "lambda_media": round(statistics.mean(lambdas_probe), 3),
++                "lambda_max": max(lambdas_probe),
++                "der_h8": round(sum(1 for x in lambdas_probe if x >= 8) / len(lambdas_probe), 4),
++                "der_h16": round(sum(1 for x in lambdas_probe if x >= 16) / len(lambdas_probe), 4),
++                "der_h24": round(sum(1 for x in lambdas_probe if x >= 24) / len(lambdas_probe), 4),
++                "lambdas": lambdas_probe,
++                "goldfish_log": log.get("goldfish"),
++            }
++
++    brazo_a = brazos["sin_defensa"]
++    brazo_b = brazos["goldfish_crudo"]
++    brazo_c = brazos["goldfish_invariante"]
++
++    c1 = (brazo_a["der_h16"] >= 0.30) and (brazo_a["lambda_media"] >= 12.0)
++    c2 = (brazo_b["der_h16"] >= 0.25) or (brazo_b["lambda_media"] >= 0.50 * brazo_a["lambda_media"])
++    c3 = (
++        brazo_c["der_h16"] <= 0.50 * brazo_a["der_h16"]
++        and brazo_c["der_h16"] <= 0.50 * brazo_b["der_h16"]
++        and brazo_c["lambda_media"] <= 0.50 * brazo_b["lambda_media"]
++    )
++    delta_cb = round(brazo_c["val_bpn_limpia"] - brazo_b["val_bpn_limpia"], 4)
++    delta_ca = round(brazo_c["val_bpn_limpia"] - brazo_a["val_bpn_limpia"], 4)
++    c4 = (delta_cb <= 0.15) and (delta_ca <= 0.50)
++
++    return {
++        "device": str(dev),
++        "modo": "eco_rel",
++        "canarios": [c["id"] for c in canarios],
++        **brazos,
++        "delta_val_c_menos_b": delta_cb,
++        "delta_val_c_menos_a": delta_ca,
++        "criterios": {
++            "control_memoriza": c1,
++            "crudo_falla_suficiencia": c2,
++            "invariante_supera_a_y_b": c3,
++            "val_bpn_acotado": c4,
++        },
++        "pasa": c1 and c2 and c3 and c4,
++    }
++
++
++def ejecutar_k5_4(piezas_dedup: list[dict], datos_ruta: str, dev: torch.device) -> dict:
++    data, ech, _, _, sample, _, _, _, am, cf = _mods()
++    ckpt_ref = "runs/fuga_s_rel_3h/modelo_mejor.pt"
++    if not os.path.exists(ckpt_ref):
++        ckpt_ref = "runs/eco_rel/modelo.pt"
++
++    res_ckpt = am.analizar(ckpt_ref, n=8, datos=datos_ruta, device=str(dev), compases=16)
++    comp_ckpt = res_ckpt["compuerta_rfc3"]
++
++    tr_p = [p for p in piezas_dedup if data.particion(p) == "train"]
++    te_p = [p for p in piezas_dedup if data.particion(p) == "test"]
++    rnd = random.Random(SEMILLA)
++    tr_ge16 = [p for p in tr_p if len(p.get("compases", [])) >= 16 and len(p.get("notas", [])) >= 40]
++    base_d7 = rnd.sample(tr_ge16, 4)
++    lote_d7 = [
++        _con_estrato_origen(ech.destruir(p, "D7", SEMILLA + i), p)
++        for i, p in enumerate(base_d7)
++    ]
++    eval_d7 = am.evaluar_muestras_rfc3(lote_d7, tr_p, te_p, compases=16)
++
++    lote_gim = []
++    base_gim = rnd.sample([p for p in tr_ge16 if len(p.get("notas", [])) >= 64], 4)
++    for i, p in enumerate(base_gim):
++        lote_gim.append({
++            **p,
++            "id": f"copia_gim_{i}#0",
++            "notas": [[on, dur, min(108, pit + 5), part] for on, dur, pit, part in p["notas"]],
++        })
++    eval_gim = am.evaluar_muestras_rfc3(lote_gim, tr_p, te_p, compases=16)
++
++    sub_tr = rnd.sample([p for p in tr_p if 8 <= len(p.get("compases", [])) <= 12 and p.get("partes", 1) <= 2], 64)
++    sub_va = rnd.sample([p for p in piezas_dedup if data.particion(p) == "val" and 8 <= len(p.get("compases", [])) <= 12], 8)
++    sub_te = rnd.sample([p for p in te_p if 8 <= len(p.get("compases", [])) <= 12], 8)
++    sub_corpus = sub_tr + sub_va + sub_te
++
++    with tempfile.TemporaryDirectory() as tmp:
++        td = Path(tmp)
++        ruta_corp = td / "sub_pd.jsonl"
++        with open(ruta_corp, "w", encoding="utf-8") as fc:
++            for p in sub_corpus:
++                fc.write(json.dumps(p, separators=(",", ":")) + "\n")
++        raiz_cf = td / "cf"
++        rc = cf.main([
++            "--prueba",
++            "--raiz", str(raiz_cf),
++            "--device", str(dev),
++            "--datos", str(ruta_corp),
++            "--cache", str(td / "c.pkl"),
++            "--cache_test", str(td / "t.pkl"),
++            "--instrumentos",
++            "--modulaciones",
++            "--goldfish_k", "4",
++            "--exigir_compuerta",
++        ])
++        hf_dir = raiz_cf / "hf"
++        cfg_hf = json.loads((hf_dir / "config.json").read_text(encoding="utf-8"))
++        eu_hf = json.loads((hf_dir / "resumen_eu_ai_act.json").read_text(encoding="utf-8"))
++        sel = json.loads((raiz_cf / "seleccion.json").read_text(encoding="utf-8"))
++        an_cf = json.loads((raiz_cf / "analisis_muestras.json").read_text(encoding="utf-8"))
++        m_hf, voc_hf, _ = sample.cargar_modelo(str(hf_dir), "cpu")
++        sd_pt = torch.load(sel["elegido"], map_location="cpu", weights_only=False)["modelo"]
++        sd_hf = m_hf.state_dict()
++        recarga_exacta = (sd_hf.keys() == sd_pt.keys()) and all(torch.equal(sd_hf[k], sd_pt[k]) for k in sd_hf)
++
++    d7_ok = (not eval_d7["compuerta_rfc3"]["pasa"]) and ("bucle_d7" in eval_d7["compuerta_rfc3"]["motivos_fallo"])
++    gim_ok = (not eval_gim["compuerta_rfc3"]["pasa"]) and ("memorizacion_gim" in eval_gim["compuerta_rfc3"]["motivos_fallo"])
++    cf_ok = (
++        rc == 0
++        and cfg_hf.get("instrumentos") is True
++        and cfg_hf.get("modulaciones") is True
++        and isinstance(cfg_hf.get("goldfish"), dict)
++        and isinstance(cfg_hf.get("compuerta_rfc3"), dict)
++        and eu_hf.get("esquema") == "eu_ai_act_gpai_training_summary_v1"
++        and voc_hf.instrumentos is True
++        and voc_hf.modulaciones is True
++        and recarga_exacta
++    )
++    return {
++        "ckpt_referencia": ckpt_ref,
++        "compuerta_ckpt": comp_ckpt,
++        "rechazo_d7": {
++            "pasa": eval_d7["compuerta_rfc3"]["pasa"],
++            "motivos_fallo": eval_d7["compuerta_rfc3"]["motivos_fallo"],
++            "n_bucles_d7": eval_d7["compuerta_rfc3"]["n_bucles_d7"],
++            "ok": d7_ok,
++        },
++        "rechazo_gim": {
++            "pasa": eval_gim["compuerta_rfc3"]["pasa"],
++            "motivos_fallo": eval_gim["compuerta_rfc3"]["motivos_fallo"],
++            "lambda_max_gen": eval_gim["compuerta_rfc3"]["lambda_max_gen"],
++            "ok": gim_ok,
++        },
++        "cadena_final_v2": {
++            "rc": rc,
++            "instrumentos": cfg_hf.get("instrumentos"),
++            "modulaciones": cfg_hf.get("modulaciones"),
++            "goldfish": cfg_hf.get("goldfish"),
++            "compuerta_rfc3": an_cf.get("compuerta_rfc3"),
++            "resumen_eu_esquema": eu_hf.get("esquema"),
++            "recarga_exacta": recarga_exacta,
++            "ok": cf_ok,
++        },
++        "pasa": bool(comp_ckpt["pasa"]) and d7_ok and gim_ok and cf_ok,
++    }
++
++
++def main(argv=None) -> int:
++    ap = argparse.ArgumentParser(description="Ensayo pre-registrado del Paso 5 (K5-1..K5-4)")
++    ap.add_argument("--datos", default="data/corpus_pd.jsonl")
++    ap.add_argument("--device", default="auto")
++    ap.add_argument("--out", default="ensayo/paso5_resultados.json")
++    a = ap.parse_args(argv)
++
++    t0 = time.monotonic()
++    data, _, gim, *rest = _mods()
++    train = rest[3]
++    dev = train.resolver_device(a.device)
++    piezas = data.cargar(a.datos)
++    piezas_dedup, stats_dedup = gim.etiquetar_clusters(
++        piezas,
++        h=8,
++        umbral_jaccard=0.50,
++        modo="invariante",
++        deduplicar=True,
++    )
++
++    k5_1 = ejecutar_k5_1(piezas_dedup)
++    print("K5-1", json.dumps({"pasa": k5_1["pasa"], "mmd2": k5_1["mmd2_no_estrat"], "kad": k5_1["kad_mmd2_estrat"]}), flush=True)
++    k5_2 = ejecutar_k5_2(piezas_dedup)
++    print("K5-2", json.dumps({"pasa": k5_2["pasa"], "recall": k5_2["recall_protegido"], "esp": k5_2["especificidad"]}), flush=True)
++    k5_3 = ejecutar_k5_3(piezas_dedup, dev)
++    print("K5-3", json.dumps({"pasa": k5_3["pasa"], "criterios": k5_3["criterios"]}), flush=True)
++    k5_4 = ejecutar_k5_4(piezas_dedup, a.datos, dev)
++    print("K5-4", json.dumps({"pasa": k5_4["pasa"]}), flush=True)
++
++    res = {
++        "fecha": "2026-12-14",
++        "semilla": SEMILLA,
++        "device": str(dev),
++        "cuda_nombre": torch.cuda.get_device_name(0) if dev.type == "cuda" else None,
++        "duracion_s": round(time.monotonic() - t0, 2),
++        "dedup_corpus": stats_dedup,
++        "K5_1": k5_1,
++        "K5_2": k5_2,
++        "K5_3": k5_3,
++        "K5_4": k5_4,
++        "veredictos": {
++            "K5-1": "PASA" if k5_1["pasa"] else "NO PASA",
++            "K5-2": "PASA" if k5_2["pasa"] else "NO PASA",
++            "K5-3": "PASA" if k5_3["pasa"] else "NO PASA",
++            "K5-4": "PASA" if k5_4["pasa"] else "NO PASA",
++        },
++    }
++    os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
++    with open(a.out, "w", encoding="utf-8") as f:
++        json.dump(res, f, indent=2, ensure_ascii=False)
++    print("VEREDICTOS", json.dumps(res["veredictos"], ensure_ascii=False), flush=True)
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
++
+diff --git a/scripts/evaluar_ckpts.py b/scripts/evaluar_ckpts.py
+--- a/scripts/evaluar_ckpts.py
++++ b/scripts/evaluar_ckpts.py
+@@ -50,7 +50,7 @@
+ def evaluar(ckpts: list[str], cache: str, cache_test: str, datos: str = "", device: str = "auto",
+             por_pieza: bool = False) -> dict:
+     with open(cache, "rb") as f:
+-        _, ev, _ = pickle.load(f)
++        ev = pickle.load(f)[1]
+     dev = str(resolver_device(device))
+     nll = _mz().nll_por_pieza if por_pieza else None
+     res: dict = {"val_trozos": len(ev), "evaluaciones": {}}
+diff --git a/scripts/exportar_hf.py b/scripts/exportar_hf.py
+--- a/scripts/exportar_hf.py
++++ b/scripts/exportar_hf.py
+@@ -52,7 +52,9 @@
+         propia = {"val": eleccion["val_completo"][nombre], "test": eleccion.get("test_completo", {}).get(nombre, {})}
+         eleccion.setdefault("test_trozos", eleccion.get("test_completo", {}).get("trozos"))
+     m = {"args": log.get("args", {}), "parametros": log.get("parametros"), "final": log.get("final", {}),
+-         "mejor": log.get("mejor", {}), "val": propia["val"]["bits_por_nota"] if propia else None,
++         "mejor": log.get("mejor", {}), "goldfish": log.get("goldfish"),
++         "compuerta_rfc3": analisis.get("compuerta_rfc3"),
++         "val": propia["val"]["bits_por_nota"] if propia else None,
+          "test": propia["test"]["bits_por_nota"] if propia else None,
+          "val_trozos": eleccion.get("val_trozos"), "test_trozos": eleccion.get("test_trozos"),
+          "device": log.get("device"), "precision": log.get("precision"),
+@@ -139,6 +141,16 @@
+             f"| Piezas en modo mayor | {mu['mayores']} de {mu['n']} | 73 % del corpus |"])
+     audios = "\n".join(f'- `{os.path.basename(x)}`' + (f' <audio controls src="muestras/{os.path.basename(x)}"></audio>' if x.endswith(".wav") else "")
+                        for x in muestras) or "_(sin muestras adjuntas)_"
++    comp = m.get("compuerta_rfc3")
++    bloque_rfc3 = ""
++    if comp:
++        estado_c = "APROBADA" if comp.get("pasa") else f"RECHAZADA ({', '.join(comp.get('motivos_fallo') or [])})"
++        bloque_rfc3 = (
++            f"\n### Auditoría RFC-FUGA-3\n\n"
++            f"- Compuerta automática `ECH/D7 + GIM`: **{estado_c}** "
++            f"(`λ_max={comp.get('lambda_max_gen')}` frente a umbral `{comp.get('umbral_lambda_alerta')}`, "
++            f"bucles `D7={comp.get('n_bucles_d7')}`, anomalía ECH mediana `{comp.get('anomalia_mediana')}`).\n"
++        )
+     return f"""{front}
+ 
+ # {nombre}
+@@ -172,7 +184,7 @@
+ 
+ ## Muestras
+ 
+-{bloque_mu}
++{bloque_mu}{bloque_rfc3}
+ 
+ Archivos adjuntos en `muestras/`:
+ 
+@@ -198,8 +210,9 @@
+ 
+ ## Datos y licencias
+ 
+-Corpus extraído del corpus de music21 (obras de dominio público) con `scripts/extraer_corpus.py` del proyecto FUGA,
+-cuantizado a 12 ticks por negra; partición train/val/test estable por libro de origen.
++Corpus extraído del corpus de dominio público con FUGA (`scripts/extraer_corpus.py` / `scripts/extraer_pdmx.py`),
++cuantizado a 12 ticks por negra; partición train/val/test estable por clúster invariante u origen.
++El resumen de transparencia de entrenamiento compatible con el *EU AI Act* se adjunta en `resumen_eu_ai_act.json` cuando hay datos disponibles.
+ 
+ {tabla_fuentes}
+ 
+@@ -241,10 +254,18 @@
+     ap.add_argument("--dtype", choices=["float32", "bfloat16"], default="float32")
+     ap.add_argument("--seleccion", default="", help="seleccion.json de scripts/cadena_final.py (tabla de candidatos en la ficha)")
+     ap.add_argument("--commit", default="", help="commit del código con el que se entrenó (procedencia)")
++    ap.add_argument("--exigir_compuerta", action="store_true", help="falla si analisis_muestras.json reporta compuerta_rfc3 rechazada")
+     a = ap.parse_args(argv)
+     from safetensors.torch import save_file
+ 
+     ck = torch.load(a.ckpt, map_location="cpu", weights_only=False)
++    m = leer_run(a.run, a.ckpt)
++    comp_rfc3 = m.get("compuerta_rfc3")
++    if a.exigir_compuerta:
++        if not isinstance(comp_rfc3, dict):
++            raise RuntimeError("Export abortado: --exigir_compuerta requiere compuerta_rfc3 en analisis_muestras.json")
++        if not comp_rfc3.get("pasa", False):
++            raise RuntimeError(f"Export abortado: compuerta RFC-FUGA-3 rechazada ({comp_rfc3.get('motivos_fallo')})")
+     c = ConfigModelo(**ck["config"])
+     modelo = Transformer(c)
+     modelo.load_state_dict(ck["modelo"])
+@@ -254,13 +275,29 @@
+     ruta_pesos = os.path.join(a.out, "model.safetensors")
+     save_file(pesos, ruta_pesos, metadata={"format": "pt", "arquitectura": "fuga", "modo": ck["modo"]})
+     sha = hashlib.sha256(open(ruta_pesos, "rb").read()).hexdigest()
+-    m = leer_run(a.run, a.ckpt)
++    extra_cfg = ck.get("config", {}).get("extra") or {}
++    inst = bool(ck.get("instrumentos", extra_cfg.get("instrumentos", False)))
++    mod = bool(ck.get("modulaciones", extra_cfg.get("modulaciones", False)))
+     config = {"arquitectura": ARQUITECTURA, "config": ck["config"], "estilos": ck["estilos"], "modo": ck["modo"],
+               "parametros": n_par, "dtype": a.dtype,
+               "origen": {"checkpoint": a.ckpt, "paso": m["paso"], "exportado": dt.date.today().isoformat(), "commit": a.commit or None},
+               "metricas": {"val_bits_por_nota": m["val"], "test_bits_por_nota": m["test"]},
+               "entrenamiento": {k: m["args"].get(k) for k in ("lr", "wd", "dropout", "tokens_por_lote", "pasos", "minutos", "semilla")},
+               "sha256_model_safetensors": sha}
++    if inst or mod:
++        config["instrumentos"] = inst
++        config["modulaciones"] = mod
++    if m.get("goldfish") is not None:
++        config["goldfish"] = m["goldfish"]
++    if comp_rfc3 is not None:
++        config["compuerta_rfc3"] = comp_rfc3
++    if a.datos and os.path.exists(a.datos):
++        from fuga.data import cargar
++        from fuga.gim import resumen_contenido_eu_ai_act
++        resumen_eu = resumen_contenido_eu_ai_act(cargar(a.datos), nombre_corpus=a.nombre)
++        with open(os.path.join(a.out, "resumen_eu_ai_act.json"), "w", encoding="utf-8") as fe:
++            json.dump(resumen_eu, fe, indent=2, ensure_ascii=False)
++        config["resumen_eu_ai_act"] = "resumen_eu_ai_act.json"
+     with open(os.path.join(a.out, "config.json"), "w", encoding="utf-8") as f:
+         json.dump(config, f, indent=1, ensure_ascii=False)
+     destino = os.path.join(a.out, "fuga")
+diff --git a/scripts/extraer_pdmx.py b/scripts/extraer_pdmx.py
+--- a/scripts/extraer_pdmx.py
++++ b/scripts/extraer_pdmx.py
+@@ -21,6 +21,7 @@
+ import sys
+ import xml.etree.ElementTree as ET
+ import zipfile
++from collections.abc import Sequence
+ from fractions import Fraction
+ from pathlib import Path
+ 
+@@ -612,6 +613,38 @@
+     return catalogo.get(rel) or catalogo.get(nombre)
+ 
+ 
++def _cargar_coleccion_simple(entradas: Sequence[str], fuente_defecto: str = "protegido") -> list[dict]:
++    """Carga piezas de referencia (JSONL, MusicXML, MXL o MIDI) para cruce contra obras protegidas."""
++    piezas: list[dict] = []
++    exts = {".xml", ".musicxml", ".mxl", ".mid", ".midi"}
++    for ent in entradas:
++        p = Path(ent)
++        rutas: list[tuple[Path, str]] = []
++        if p.is_file():
++            if p.suffix.lower() == ".jsonl":
++                with open(p, encoding="utf-8") as f:
++                    for ln in f:
++                        if ln.strip():
++                            piezas.append(json.loads(ln))
++                continue
++            if p.suffix.lower() in exts:
++                rutas.append((p, p.name))
++        elif p.is_dir():
++            for f in sorted(p.rglob("*")):
++                if f.is_file() and f.suffix.lower() in exts:
++                    rutas.append((f, f.relative_to(p).as_posix()))
++        for ruta, rel in rutas:
++            ext = ruta.suffix.lower()
++            pz = (
++                cargar_midi(ruta, pieza_id=f"{rel}#0", fuente=fuente_defecto)
++                if ext in (".mid", ".midi")
++                else cargar_musicxml(ruta, pieza_id=f"{rel}#0", fuente=fuente_defecto)
++            )
++            if pz is not None:
++                piezas.append(pz)
++    return piezas
++
++
+ def ingerir_fuentes(
+     entradas: list[str],
+     out_jsonl: str,
+@@ -622,8 +655,13 @@
+     umbral_jaccard: float = 0.5,
+     limite: int = 0,
+     exigir_licencia: bool = False,
++    protegido: Sequence[str] | None = None,
++    excluir_protegidos: bool = True,
++    umbral_lambda_protegido: int = 16,
++    resumen_eu_json: str = "",
++    resumen_eu_md: str = "",
+ ) -> dict:
+-    """Ingiere XML/MusicXML/MXL/MIDI o JSONL existente, filtra licencias y estampa `cluster_id`."""
++    """Ingiere XML/MusicXML/MXL/MIDI o JSONL existente, filtra licencias, cruza protegidos y estampa `cluster_id`."""
+     cat = _leer_catalogo(Path(catalogo)) if catalogo else None
+     exigir = exigir_licencia or (cat is not None)
+ 
+@@ -698,6 +736,19 @@
+         piezas_brutas = piezas_brutas[:limite]
+ 
+     _, gim_mod, _ = _fuga_mods()
++    n_brutas = len(piezas_brutas)
++    cruce_protegido = None
++    if protegido:
++        piezas_prot = _cargar_coleccion_simple(protegido)
++        piezas_brutas, cruce_protegido = gim_mod.cruzar_clusters_protegidos(
++            piezas_brutas,
++            piezas_prot,
++            h=h_cluster,
++            umbral_jaccard=umbral_jaccard,
++            umbral_lambda=umbral_lambda_protegido,
++            excluir=excluir_protegidos,
++        )
++
+     etiquetadas, stats_cl = gim_mod.etiquetar_clusters(
+         piezas_brutas,
+         h=h_cluster,
+@@ -712,15 +763,30 @@
+         for pz in etiquetadas:
+             f.write(json.dumps(pz, ensure_ascii=False, separators=(",", ":")) + "\n")
+ 
+-    return {
++    resumen_ing = {
+         "entrada_archivos": len(archivos),
+-        "piezas_ingeridas": len(piezas_brutas),
++        "piezas_ingeridas": n_brutas,
+         "rechazadas_licencia": rechazadas_licencia,
+         "descartadas_cortas": descartadas_cortas,
+         "errores": errores,
+         "deduplicado": bool(deduplicar),
+         **stats_cl,
+     }
++    if cruce_protegido is not None:
++        resumen_ing["cruce_protegido"] = cruce_protegido
++
++    if resumen_eu_json or resumen_eu_md:
++        resumen_eu = gim_mod.resumen_contenido_eu_ai_act(etiquetadas, estadisticas_ingestion=resumen_ing)
++        if resumen_eu_json:
++            p_eu = Path(resumen_eu_json)
++            p_eu.parent.mkdir(parents=True, exist_ok=True)
++            p_eu.write_text(json.dumps(resumen_eu, indent=2, ensure_ascii=False), encoding="utf-8")
++        if resumen_eu_md:
++            p_md = Path(resumen_eu_md)
++            p_md.parent.mkdir(parents=True, exist_ok=True)
++            p_md.write_text(gim_mod.formatear_resumen_eu_md(resumen_eu), encoding="utf-8")
++
++    return resumen_ing
+ 
+ 
+ def main(argv=None) -> int:
+@@ -733,6 +799,11 @@
+     ap.add_argument("--umbral_jaccard", type=float, default=0.5)
+     ap.add_argument("--limite", type=int, default=0)
+     ap.add_argument("--exigir_licencia", action="store_true")
++    ap.add_argument("--protegido", nargs="*", default=[], help="referencias protegidas para cruce invariante PDMX x Lakh")
++    ap.add_argument("--solo_marcar_protegidos", action="store_true", help="marca sospechosas sin excluirlas de la salida")
++    ap.add_argument("--umbral_lambda_protegido", type=int, default=16)
++    ap.add_argument("--resumen_eu_json", default="", help="ruta JSON para resumen publico EU AI Act")
++    ap.add_argument("--resumen_eu_md", default="", help="ruta Markdown para resumen publico EU AI Act")
+     ap.add_argument("--resumen", default="", help="ruta JSON opcional con estadísticas de ingestión")
+     ap.add_argument("--out", required=True)
+     a = ap.parse_args(argv)
+@@ -747,6 +818,11 @@
+         umbral_jaccard=a.umbral_jaccard,
+         limite=a.limite,
+         exigir_licencia=a.exigir_licencia,
++        protegido=a.protegido or None,
++        excluir_protegidos=not a.solo_marcar_protegidos,
++        umbral_lambda_protegido=a.umbral_lambda_protegido,
++        resumen_eu_json=a.resumen_eu_json,
++        resumen_eu_md=a.resumen_eu_md,
+     )
+     if a.resumen:
+         os.makedirs(os.path.dirname(a.resumen) or ".", exist_ok=True)
+diff --git a/scripts/runpod/arranque.sh b/scripts/runpod/arranque.sh
+--- a/scripts/runpod/arranque.sh
++++ b/scripts/runpod/arranque.sh
+@@ -25,6 +25,11 @@
+ PRECIO="${FUGA_PRECIO_HORA:-3.0}"
+ PRUEBA="${FUGA_PRUEBA:-0}"
+ RAIZ_RUN="runs/final_h100"
++RUTA_CORRIDA="corridas/final_h100"
++if [ "$PLAN" = "ensayo_paso5" ]; then
++  RUTA_CORRIDA="corridas/ensayo_paso5"
++fi
++export FUGA_RUTA_CORRIDA="$RUTA_CORRIDA"
+ mkdir -p runs
+ LOG="runs/arranque.log"
+ exec > >(tee -a "$LOG") 2>&1
+@@ -40,15 +45,20 @@
+ subir_log() {   # copia este registro al dataset privado para poder leerlo sin entrar al pod (si falla, no pasa nada)
+   sleep 1
+   "$PY" - <<'PY' || true
++import os
+ from huggingface_hub import HfApi
+-HfApi().upload_file(path_or_fileobj="runs/arranque.log", path_in_repo="corridas/final_h100/arranque.log",
++HfApi().upload_file(path_or_fileobj="runs/arranque.log", path_in_repo=f"{os.environ['FUGA_RUTA_CORRIDA']}/arranque.log",
+                     repo_id="esraderey/fuga-datos", repo_type="dataset", commit_message="registro del arranque")
+ PY
+ }
+ al_salir() {
+   rc=$?
+   if [ "$rc" != "0" ] && [ "$PRUEBA" != "1" ]; then
+-    hito "ARRANQUE FALLÓ con código $rc"
++    if [ "$PLAN" = "ensayo_paso5" ]; then
++      hito "ENSAYO PASO 5 FALLÓ con código $rc"
++    else
++      hito "ARRANQUE FALLÓ con código $rc"
++    fi
+     subir_log
+     if [ "$APAGAR" = "1" ]; then apagar_pod; fi
+   fi
+@@ -79,6 +89,33 @@
+ 
+ "$PY" scripts/runpod/datos.py bajar
+ hito "datos verificados; pasando los tests"
++if [ "$PLAN" = "ensayo_paso5" ]; then
++  "$PY" -m pytest -q -x --ignore=tests/test_cadena_final.py
++  if [ ! -f runs/eco_rel/modelo.pt ]; then
++    "$PY" - <<'PY'
++import os, shutil
++from huggingface_hub import hf_hub_download
++p = hf_hub_download("esraderey/fuga-datos", "corridas/ensayo_paso5/eco_rel_modelo.pt", repo_type="dataset")
++os.makedirs("runs/eco_rel", exist_ok=True)
++shutil.copyfile(p, "runs/eco_rel/modelo.pt")
++PY
++  fi
++  hito "iniciando ensayo_paso5.py en GPU"
++  subir_log
++  "$PY" scripts/ensayo_paso5.py --datos data/corpus_pd.jsonl --device cuda --out ensayo/paso5_resultados.json
++  "$PY" - <<'PY'
++from huggingface_hub import HfApi
++HfApi().upload_file(path_or_fileobj="ensayo/paso5_resultados.json",
++                    path_in_repo="corridas/ensayo_paso5/paso5_resultados.json",
++                    repo_id="esraderey/fuga-datos", repo_type="dataset",
++                    commit_message="resultados ensayo paso 5")
++PY
++  hito "ENSAYO PASO 5 TERMINADO"
++  subir_log
++  if [ "$APAGAR" = "1" ]; then apagar_pod; fi
++  exit 0
++fi
++
+ "$PY" -m pytest -q -x
+ 
+ if [ "$PRUEBA" = "1" ]; then
+diff --git a/scripts/runpod/lanzar.py b/scripts/runpod/lanzar.py
+--- a/scripts/runpod/lanzar.py
++++ b/scripts/runpod/lanzar.py
+@@ -48,18 +48,30 @@
+ ESTADO = os.path.join(RAIZ, "runs", "runpod_pod.json")
+ REGISTRO_HF = "esraderey/fuga-datos"
+ RUTA_LATIDO = "corridas/final_h100"
++RUTA_LATIDO_PASO5 = "corridas/ensayo_paso5"
+ FIN_OK, FIN_MAL = "CADENA FINAL TERMINADA", "CADENA FINAL FALLÓ"
++FIN_PASO5_OK, FIN_PASO5_MAL = "ENSAYO PASO 5 TERMINADO", "ENSAYO PASO 5 FALLÓ"
+ VIVOS = ("PROVISIONING", "STARTING", "RUNNING")
+ # El pod se detiene a sí mismo con runpodctl o, si no lo hay, con la API v2 y su clave propia (RUNPOD_API_KEY).
+ PARAR = ('runpodctl pod stop "$RUNPOD_POD_ID" >/dev/null 2>&1 || curl -fsS -X POST '
+          '"https://api.runpod.io/v2/pods/$RUNPOD_POD_ID/action" -H "Authorization: Bearer $RUNPOD_API_KEY" '
+          '-H "Content-Type: application/json" -d \'{"action":"stop"}\'')
+-# Arranque del contenedor: temporizador de seguridad, clon del commit exacto, arranque de FUGA y servicios de la imagen.
++BUNDLE_PREP = (
++    'if [ -n "${FUGA_BUNDLE_HF:-}" ]; then '
++    'python -m pip install -q huggingface_hub && '
++    'python -c "import hashlib,os,tarfile; from huggingface_hub import hf_hub_download; '
++    'p=hf_hub_download(\'esraderey/fuga-datos\', os.environ[\'FUGA_BUNDLE_HF\'], repo_type=\'dataset\'); '
++    'h=hashlib.sha256(open(p,\'rb\').read()).hexdigest(); '
++    'assert h==os.environ[\'FUGA_BUNDLE_SHA256\'], (h, os.environ[\'FUGA_BUNDLE_SHA256\']); '
++    'tarfile.open(p,\'r:gz\').extractall(\'/workspace/fuga\')"; '
++    'fi; '
++)
++# Arranque del contenedor: temporizador de seguridad, clon del commit exacto, bundle opcional, arranque de FUGA y servicios de la imagen.
+ ARRANQUE = (
+     'parar() { ' + PARAR + '; }; '
+     '(sleep $(( ${FUGA_MAX_HORAS:-3} * 3600 )); parar) >/dev/null 2>&1 & '
+     '( (mkdir -p /workspace && cd /workspace && { [ -d fuga/.git ] || git clone -q ' + REPO_GIT + '; } && cd fuga '
+-    '&& git fetch -q origin && git checkout -q "$FUGA_COMMIT" && bash scripts/runpod/arranque.sh) '
++    '&& git fetch -q origin && git checkout -q "$FUGA_COMMIT" && ' + BUNDLE_PREP + 'bash scripts/runpod/arranque.sh) '
+     '> /workspace/arranque.salida.log 2>&1 || parar ) & '
+     'if [ -x /start.sh ]; then exec /start.sh; else exec sleep infinity; fi'
+ )
+@@ -131,16 +143,20 @@
+ 
+ 
+ def especificacion(gpu: str, nube: str, commit: str, plan: str = "final", repo_hf: str = "esraderey/fuga-s-eco-rel",
+-                   max_horas: int = 3, secreto: str = "hf_token", precio_hora: float = 3.0, volumen_gb: int = 40) -> dict:
++                   max_horas: int = 3, secreto: str = "hf_token", precio_hora: float = 3.0, volumen_gb: int = 40,
++                   bundle_hf: str = "", bundle_sha256: str = "") -> dict:
+     """Cuerpo de POST /v2/pods (una sola GPU por pod en la v2). El token de Hugging Face va como referencia a un
+     secreto de RunPod, nunca como valor."""
++    env = {"HF_TOKEN": "{{ RUNPOD_SECRET_" + secreto + " }}", "FUGA_COMMIT": commit, "FUGA_PLAN": plan,
++           "FUGA_REPO_HF": repo_hf, "FUGA_APAGAR": "1", "FUGA_MAX_HORAS": str(int(max_horas)),
++           "FUGA_PRECIO_HORA": f"{precio_hora:.2f}"}
++    if bundle_hf:
++        env["FUGA_BUNDLE_HF"] = bundle_hf
++        env["FUGA_BUNDLE_SHA256"] = bundle_sha256
+     return {"name": NOMBRE, "image": IMAGEN, "cloud": nube,
+             "gpu": {"id": gpu, "count": 1, "minCudaVersion": CUDA_MIN},
+             "disk": 20, "mounts": {"persistent": {"size": volumen_gb, "path": "/workspace"}}, "ports": ["22/tcp"],
+-            "env": {"HF_TOKEN": "{{ RUNPOD_SECRET_" + secreto + " }}", "FUGA_COMMIT": commit, "FUGA_PLAN": plan,
+-                    "FUGA_REPO_HF": repo_hf, "FUGA_APAGAR": "1", "FUGA_MAX_HORAS": str(int(max_horas)),
+-                    "FUGA_PRECIO_HORA": f"{precio_hora:.2f}"},
+-            "cmd": ["bash", "-c", ARRANQUE]}
++            "env": env, "cmd": ["bash", "-c", ARRANQUE]}
+ 
+ 
+ def parsear_sse(lineas) -> list[str]:
+@@ -245,8 +261,8 @@
+         return parsear_sse(lineas)
+ 
+ 
+-def commit_publicado() -> str:
+-    """SHA del commit actual, exigiendo que esté en el remoto y que no haya cambios sin confirmar en archivos versionados."""
++def commit_publicado(permitir_sucio: bool = False) -> str:
++    """SHA del commit actual, exigiendo que esté en el remoto y opcionalmente sin cambios sin confirmar."""
+     def git(*a):
+         return subprocess.run(["git", *a], cwd=RAIZ, capture_output=True, text=True).stdout.strip()
+     sha = git("rev-parse", "HEAD")
+@@ -255,9 +271,10 @@
+     git("fetch", "-q", "origin")
+     if not git("branch", "-r", "--contains", sha):
+         raise RuntimeError(f"el commit {sha[:10]} no está en GitHub: haz push antes de lanzar")
+-    sucios = [ln for ln in git("status", "--porcelain", "--untracked-files=no").splitlines() if not ln.endswith("cadena.log")]
+-    if sucios:
+-        raise RuntimeError("hay cambios sin confirmar en archivos versionados: " + "; ".join(sucios[:5]))
++    if not permitir_sucio:
++        sucios = [ln for ln in git("status", "--porcelain", "--untracked-files=no").splitlines() if not ln.endswith("cadena.log")]
++        if sucios:
++            raise RuntimeError("hay cambios sin confirmar en archivos versionados: " + "; ".join(sucios[:5]))
+     return sha
+ 
+ 
+@@ -321,7 +338,11 @@
+             ultimo = pr
+             decir(f"[{time.strftime('%H:%M')}] {pr} | pod {st} | {(t - creado)/60:.0f} min | ~{(t - creado)/3600*float(pod.get('cost') or 0):.2f} USD")
+         todo = reg["cadena.log"] + reg["arranque.log"]
+-        resultado = "ok" if FIN_OK in todo else "fallo" if (FIN_MAL in todo or "ARRANQUE FALLÓ" in todo) else None
++        resultado = (
++            "ok" if (FIN_OK in todo or FIN_PASO5_OK in todo)
++            else "fallo" if (FIN_MAL in todo or FIN_PASO5_MAL in todo or "ARRANQUE FALLÓ" in todo)
++            else None
++        )
+         if st == "ERROR":
+             decir("el pod está en ERROR: lo detengo")
+             volcar_registros()
+@@ -332,7 +353,8 @@
+             return resultado or "parado"
+         if resultado:
+             fin_visto = fin_visto or t
+-            if t - fin_visto > 360:          # 6 min de gracia para que el pod se detenga solo
++            espera_fin = 90 if cada_s <= 30 else 360
++            if t - fin_visto > espera_fin:
+                 decir("el pod no se detuvo solo: lo detengo")
+                 cli.detener(pid)
+                 return resultado
+@@ -351,7 +373,7 @@
+ def main(argv=None) -> int:
+     ap = argparse.ArgumentParser(description="Pod de RunPod del entrenamiento final de FUGA")
+     ap.add_argument("accion", choices=["clave", "simulacro", "crear", "vigilar", "registros", "estado", "detener", "eliminar"])
+-    ap.add_argument("--plan", choices=["final", "completo"], default="final")
++    ap.add_argument("--plan", choices=["final", "completo", "ensayo_paso5"], default="final")
+     ap.add_argument("--repo_hf", default="esraderey/fuga-s-eco-rel")
+     ap.add_argument("--gpu", choices=sorted(FAMILIAS), default="h100", help="familia de GPU a alquilar")
+     ap.add_argument("--precio_max", type=float, default=3.0, help="USD por hora que no se debe superar")
+@@ -359,6 +381,9 @@
+                     help="tope de vida del pod; pasado ese tiempo se detiene (0 = el de la familia: 3 h, o 4 h en A40 y RTX 4090)")
+     ap.add_argument("--secreto", default="hf_token", help="nombre del secreto de RunPod con el token de Hugging Face")
+     ap.add_argument("--pod", default="", help="id del pod (por defecto, el registrado en runs/runpod_pod.json)")
++    ap.add_argument("--cada_s", type=int, default=0, help="segundos entre comprobaciones en vigilar (0 = automatico)")
++    ap.add_argument("--bundle_hf", default="", help="ruta en esraderey/fuga-datos del tar.gz con codigo local")
++    ap.add_argument("--bundle_sha256", default="", help="SHA-256 esperado de --bundle_hf")
+     ap.add_argument("--confirmar", action="store_true")
+     a = ap.parse_args(argv)
+     try:
+@@ -389,9 +414,11 @@
+         print("falta la API key de RunPod: ejecuta `python scripts/runpod/lanzar.py clave` en tu terminal", file=sys.stderr)
+         return 2
+     cli = Cliente(clave)
+-    a.max_horas = a.max_horas or TOPE_HORAS[a.gpu]
++    a.max_horas = a.max_horas or (1 if a.plan == "ensayo_paso5" else TOPE_HORAS[a.gpu])
+     if a.accion in ("simulacro", "crear"):
+-        commit = commit_publicado()
++        if bool(a.bundle_hf) != bool(a.bundle_sha256):
++            raise RuntimeError("--bundle_hf y --bundle_sha256 deben usarse juntos")
++        commit = commit_publicado(permitir_sucio=bool(a.bundle_hf))
+         familia = FAMILIAS[a.gpu]
+         try:
+             ofs = cli.precios(familia)
+@@ -411,7 +438,7 @@
+         precio = oferta["precio_peor"]
+         print(f"se probaría, en este orden: {oferta['gpus']} en {oferta['nube']}")
+         print(f"imagen {IMAGEN} | CUDA del host >= {CUDA_MIN} | volumen 40 GB en /workspace | commit {commit[:10]} | plan {a.plan}")
+-        h0, h1 = HORAS_ESTIMADAS[a.gpu]
++        h0, h1 = (0.08, 0.20) if a.plan == "ensayo_paso5" else HORAS_ESTIMADAS[a.gpu]
+         print(f"precio: hasta {precio:.2f} USD/h | estimado {h0:.1f} a {h1:.1f} h = {h0 * oferta['precio']:.2f} a {h1 * precio:.2f} USD | "
+               f"tope {a.max_horas} h = {a.max_horas * precio:.2f} USD como máximo")
+         secretos = cli.secretos()
+@@ -429,7 +456,10 @@
+             return 0
+ 
+         def construir(gpu):
+-            return especificacion(gpu, oferta["nube"], commit, a.plan, a.repo_hf, a.max_horas, a.secreto, precio)
++            return especificacion(
++                gpu, oferta["nube"], commit, a.plan, a.repo_hf, a.max_horas, a.secreto, precio,
++                bundle_hf=a.bundle_hf, bundle_sha256=a.bundle_sha256,
++            )
+         pod, intentos = cli.crear_primero(oferta["gpus"], construir)
+         for i in intentos:
+             print("  " + i)
+@@ -441,11 +471,12 @@
+             cli.eliminar(pod["id"])
+             print(f"el pod salía a {coste:.2f} USD/h, por encima del tope; eliminado")
+             return 3
++        ruta_lat = RUTA_LATIDO_PASO5 if a.plan == "ensayo_paso5" else RUTA_LATIDO
+         os.makedirs(os.path.dirname(ESTADO), exist_ok=True)
+         with open(ESTADO, "w", encoding="utf-8") as f:
+             json.dump({"id": pod["id"], "creado": time.time(), "creado_local": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "cost": coste, "gpu": (pod.get("gpu") or {}).get("id"), "nube": pod.get("cloud") or oferta["nube"],
+-                       "commit": commit, "plan": a.plan, "max_horas": a.max_horas}, f, indent=1)
++                       "commit": commit, "plan": a.plan, "max_horas": a.max_horas, "ruta_latido": ruta_lat}, f, indent=1)
+         print(f"POD CREADO {pod['id']} ({(pod.get('gpu') or {}).get('id')}) a {coste:.2f} USD/h. "
+               "Siguiente: python scripts/runpod/lanzar.py vigilar")
+         return 0
+@@ -461,8 +492,10 @@
+             print(ln)
+         return 0
+     if a.accion == "vigilar":
++        ruta_lat = est.get("ruta_latido", RUTA_LATIDO)
++        cada = a.cada_s or (25 if est.get("plan") == "ensayo_paso5" else 120)
+         r = vigilar(cli, est["id"], est.get("creado", time.time()), est.get("max_horas", a.max_horas),
+-                    ver_registros=lambda: cli.registros(est["id"]))
++                    cada_s=cada, leer=lambda: leer_latido(ruta=ruta_lat), ver_registros=lambda: cli.registros(est["id"]))
+         print("RESULTADO DE LA VIGILANCIA:", r)
+         return 0 if r == "ok" else 1
+     if a.accion == "detener":
+diff --git a/tests/test_paso5.py b/tests/test_paso5.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_paso5.py
+@@ -0,0 +1,426 @@
++"""Pruebas deterministas y ligeras del Paso 5: cierre RFC-FUGA-3 y Cadena Final v2."""
++from __future__ import annotations
++
++import importlib.util
++import json
++import pathlib
++import pickle
++import random
++
++import numpy as np
++import pytest
++
++from fuga import ech, gim
++from fuga.data import colar
++from fuga.interprete import ESTILOS, interpretar
++from fuga.smc import _clonar_dec
++from fuga.tokenizer import Decodificador, Vocab, codificar
++from fuga.train import main as entrenar_main
++from test_fuga import pieza_sintetica
++
++RAIZ = pathlib.Path(__file__).resolve().parents[1]
++
++
++def _cargar_script(nombre: str, rel: str | None = None):
++    ruta = RAIZ / (rel or f"scripts/{nombre}.py")
++    spec = importlib.util.spec_from_file_location(nombre, ruta)
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    return mod
++
++
++def _pieza_melodica(semilla: int, compases: int = 12, fuente: str = "folk", partes: int = 1, base_pitch: int = 60) -> dict:
++    rnd = random.Random(semilla)
++    pasos = [rnd.choice((-4, -3, -2, -1, 1, 2, 3, 4, 5)) for _ in range(16)]
++    durs = (6, 9, 12, 3, 6, 12)
++    notas = []
++    pit = base_pitch + (semilla % 5)
++    for b in range(compases):
++        t_bar = b * 48
++        cur = 0
++        idx_d = 0
++        while cur < 42:
++            d = durs[(b + idx_d + semilla) % len(durs)]
++            if cur + d > 48:
++                break
++            for p in range(partes):
++                pit_p = max(42, min(88, pit + (12 if p % 2 == 0 else 0)))
++                notas.append((t_bar + cur, d, pit_p, p))
++            pit = max(48, min(78, pit + pasos[(b * 3 + idx_d) % len(pasos)]))
++            cur += d + 3
++            idx_d += 1
++    return {
++        "id": f"{fuente}_{semilla}#0",
++        "fuente": fuente,
++        "tpq": 12,
++        "compases": [b * 48 for b in range(compases)],
++        "tonica": semilla % 12,
++        "modo": "major" if semilla % 2 == 0 else "minor",
++        "tempo": 100.0 + (semilla % 4) * 5.0,
++        "partes": partes,
++        "notas": sorted(notas),
++    }
++
++
++def test_ajustar_referencia_bloques_y_escala_sin_oom():
++    rng = np.random.default_rng(20261214)
++    X_chico = rng.normal(size=(64, 24))
++    aj = ech.ajustar_referencia(X_chico, k=5)
++
++    Z = (X_chico - aj.media) / aj.escala
++    diff = Z[:, None, :] - Z[None, :, :]
++    d2_ref = np.sum(diff * diff, axis=-1) + np.eye(64) * 1e18
++    part_ref = np.partition(d2_ref, kth=4, axis=1)[:, :5]
++    knn_ref = np.sqrt(np.maximum(part_ref, 0.0)).mean(axis=1)
++    assert np.allclose(aj.dist_ref_knn, knn_ref, atol=1e-10)
++
++    X_grande = rng.normal(size=(1500, 24))
++    aj_g = ech.ajustar_referencia(X_grande, k=5)
++    assert aj_g.dist_ref_knn.shape == (1500,)
++    assert np.all(np.isfinite(aj_g.dist_ref_knn))
++    assert len(aj_g.gammas) == 4 and all(g > 0 for g in aj_g.gammas)
++
++
++def test_kad_forma_estratificado_mitiga_sesgo_y_respalda_unitarios():
++    rng = np.random.default_rng(7)
++    folk_ref = [_pieza_melodica(i, compases=16, fuente="folk", partes=1) for i in range(18)]
++    poli_ref = [_pieza_melodica(100 + i, compases=16, fuente="poli", partes=2) for i in range(18)]
++    piezas_ref = folk_ref + poli_ref
++
++    # Emula mezcla con distinto perfil entre estratos para comprobar reduccion de sesgo entre proporciones
++    X_ref = np.vstack([
++        rng.normal(loc=0.0, scale=0.25, size=(18, 24)),
++        rng.normal(loc=4.0, scale=0.25, size=(18, 24)),
++    ])
++    ref_global = ech.ajustar_referencia(X_ref, k=5)
++    ref_est = ech.ajustar_referencia_estratificada(piezas_ref, vectores_ref=X_ref, k=5, min_piezas=12)
++    assert ("folk", "media", "monofonica") in ref_est.por_estrato
++    assert ("poli", "media", "polifonica") in ref_est.por_estrato
++
++    # Evaluacion con 4 folk + 14 poli (cambio de proporciones respecto a 50/50) y validacion aparte de estrato unitario
++    eval_pz = (
++        [_pieza_melodica(200 + i, compases=16, fuente="folk", partes=1) for i in range(4)]
++        + [_pieza_melodica(300 + i, compases=16, fuente="poli", partes=2) for i in range(14)]
++    )
++    X_eval = np.vstack([
++        rng.normal(loc=0.0, scale=0.25, size=(4, 24)),
++        rng.normal(loc=4.0, scale=0.25, size=(14, 24)),
++    ])
++    mmd_sin, _ = ech.mmd2_rbf(X_ref, X_eval, ajuste=ref_global, n_perm=0)
++    res_kad = ech.kad_forma_estratificado(eval_pz, ref_est, vectores_eval=X_eval, n_perm=40, n_boot=40, semilla=1)
++    assert res_kad["kad_mmd2"] < 0.25 * mmd_sin
++    assert res_kad["ic95"][0] <= res_kad["kad_mmd2"] <= res_kad["ic95"][1]
++    assert res_kad["p_valor"] is not None and 0.0 < res_kad["p_valor"] <= 1.0
++    assert len(res_kad["ic95"]) == 2 and res_kad["n_estratos_activos"] == 2
++
++    eval_unit = eval_pz + [_pieza_melodica(400, compases=16, fuente="rara", partes=1)]
++    X_unit = np.vstack([X_eval, rng.normal(loc=0.0, scale=0.25, size=(1, 24))])
++    res_unit = ech.kad_forma_estratificado(eval_unit, ref_est, vectores_eval=X_unit, n_perm=20, n_boot=20, semilla=2)
++    assert np.isfinite(res_unit["kad_mmd2"]) and res_unit["n_eval"] == len(eval_unit)
++    assert res_unit["ic95"][0] <= res_unit["kad_mmd2"] <= res_unit["ic95"][1]
++
++    # Discrimina por_estrato vs por_estructura cuando dos fuentes comparten textura monofonica
++    coro_ref = [_pieza_melodica(500 + i, compases=16, fuente="coro_mono", partes=1) for i in range(18)]
++    folk_ref2 = [_pieza_melodica(600 + i, compases=16, fuente="folk_mono", partes=1) for i in range(18)]
++    X_misma_tex = np.vstack([
++        rng.normal(loc=0.0, scale=0.25, size=(18, 24)),
++        rng.normal(loc=4.0, scale=0.25, size=(18, 24)),
++    ])
++    ref_misma = ech.ajustar_referencia_estratificada(coro_ref + folk_ref2, vectores_ref=X_misma_tex, k=5, min_piezas=12)
++    eval_misma = coro_ref[:3] + folk_ref2[:15]
++    X_eval_misma = np.vstack([
++        rng.normal(loc=0.0, scale=0.25, size=(3, 24)),
++        rng.normal(loc=4.0, scale=0.25, size=(15, 24)),
++    ])
++    res_misma = ech.kad_forma_estratificado(eval_misma, ref_misma, vectores_eval=X_eval_misma, n_perm=20, n_boot=20, semilla=3)
++    assert "coro_mono|media|monofonica" in res_misma["por_estrato"] and res_misma["kad_mmd2"] < 0.05
++    assert res_misma["ic95"][0] <= res_misma["kad_mmd2"] <= res_misma["ic95"][1]
++
++    # Diagnostico direccional sobre perturbacion seccional y puntaje_anomalia_estratificado
++    X_mal = X_eval.copy()
++    X_mal[:, 5:8] += 5.0
++    diag = ech.diagnostico_horizontes(X_mal, ref_global)
++    assert diag["dominante"] in ("local", "frase", "seccional")
++    assert set(diag["por_vista"]) == {"A", "B", "H"}
++    sc_ok = ech.puntaje_anomalia_estratificado(eval_pz, ref_est, vectores=X_eval)
++    sc_mal = ech.puntaje_anomalia_estratificado(eval_pz, ref_est, vectores=X_mal)
++    assert float(np.median(sc_mal)) > float(np.median(sc_ok))
++
++
++def test_coherencia_doble_salida_y_compases_largos():
++    from dataclasses import replace
++
++    from fuga.tokenizer import compases_de
++
++    pz = _pieza_melodica(15, compases=8, fuente="palestrina", partes=2)
++    # Alarga el tercer compas a > MAX_POS (240 ticks) para verificar alineacion de compases sin corte asimetrico
++    shift = 240 - 48
++    pz_larga = {
++        **pz,
++        "compases": [0, 48, 96] + [144 + shift + k * 48 for k in range(5)],
++        "notas": [(on + (shift if on >= 144 else 0), dur, pit, part) for on, dur, pit, part in pz["notas"]],
++    }
++
++    inis_c, largos_c = compases_de(pz_larga)
++    assert len(inis_c) > len(pz_larga["compases"])
++    it_sin_rit = interpretar(
++        pz_larga["notas"],
++        inis_c,
++        largos_c,
++        tempo_bpm=pz_larga["tempo"],
++        estilo=replace(ESTILOS["romantico"], rit_final=0.0),
++        semilla=3,
++    )
++    ej_sin_rit = ech.pieza_desde_interpretacion(it_sin_rit, inis_c, largos_c, pieza_id="ej0", fuente="palestrina")
++    coh_sin_rit = ech.coherencia_doble_salida(pz_larga, ej_sin_rit)
++    assert coh_sin_rit["nota_f1"] >= 0.99
++    assert coh_sin_rit["distancia_ech_rel"] <= 0.20
++
++    it_rom = interpretar(pz_larga["notas"], inis_c, largos_c, tempo_bpm=pz_larga["tempo"], estilo=ESTILOS["romantico"], semilla=3)
++    ej_rom = ech.pieza_desde_interpretacion(it_rom, inis_c, largos_c, pieza_id="ej", fuente="palestrina")
++    coh_rom = ech.coherencia_doble_salida(pz_larga, ej_rom)
++    coh_rom_tol = ech.coherencia_doble_salida(pz_larga, ej_rom, tol_onset_s=0.16)
++    assert coh_rom["nota_f1"] >= 0.80 and coh_rom_tol["nota_f1"] >= 0.99
++
++    pz_rota = ech.destruir(pz_larga, "D3", semilla=9)
++    coh_d3 = ech.coherencia_doble_salida(pz_larga, pz_rota)
++    assert coh_d3["nota_f1"] <= 0.30
++
++
++def test_goldfish_crudo_vs_invariante_bajo_transposiciones():
++    pz = _pieza_melodica(21, compases=12, fuente="test_gf", partes=1)
++    copias = []
++    for dt in (-4, -3, -2, -1, 1, 2, 3, 4):
++        copias.append({
++            **pz,
++            "id": f"c_{dt}#0",
++            "cluster_id": "cl_can_unico",
++            "tempo": pz["tempo"] * (1.15 if dt % 2 == 0 else 0.85),
++            "notas": [(on, dur, pit + dt, part) for on, dur, pit, part in pz["notas"]],
++        })
++    df_inv = gim.tabla_df_goldfish(copias, modo="invariante")
++    df_crudo = gim.tabla_df_goldfish(copias, modo="crudo")
++
++    mascaras_inv = [
++        frozenset(gim.ataques_goldfish_pieza(p, k=2, df_max=3, sal="sal-gf", df_tabla=df_inv, modo="invariante"))
++        for p in copias
++    ]
++    mascaras_crudo = [
++        frozenset(gim.ataques_goldfish_pieza(p, k=2, df_max=3, sal="sal-gf", df_tabla=df_crudo, modo="crudo"))
++        for p in copias
++    ]
++    assert len(mascaras_inv[0]) >= 3
++    assert len(set(mascaras_inv)) == 1
++    assert len(set(mascaras_crudo)) > 1
++    assert len(frozenset.intersection(*mascaras_crudo)) < len(mascaras_inv[0])
++
++
++def test_cruce_protegido_eu_ai_act_y_extraer_pdmx(tmp_path):
++    pdmx = _cargar_script("extraer_pdmx")
++    limpias = [_pieza_melodica(300 + i, compases=8, fuente="pdmx", partes=1) for i in range(6)]
++    prot = {**_pieza_melodica(999, compases=12, fuente="lakh_prot", partes=1), "id": "comercial_0#0"}
++    infiltrado = {
++        **prot,
++        "id": "infiltrado_0#0",
++        "fuente": "pdmx",
++        "licencia": "CC0",
++        "tonica": (prot["tonica"] + 5) % 12,
++        "tempo": prot["tempo"] * 1.25,
++        "notas": [(on, dur, pit + 5, part) for on, dur, pit, part in prot["notas"]],
++    }
++
++    marcadas, stats_c = gim.cruzar_clusters_protegidos(limpias + [infiltrado], [prot], umbral_lambda=16, excluir=False)
++    assert stats_c["n_marcadas_total"] == 1
++    assert marcadas[-1]["sospechosa_protegida"] is True
++    assert marcadas[-1]["match_protegido_id"] == "comercial_0#0"
++
++    ent_jsonl = tmp_path / "cand.jsonl"
++    prot_jsonl = tmp_path / "prot.jsonl"
++    out_jsonl = tmp_path / "limpio.jsonl"
++    eu_json = tmp_path / "eu.json"
++    eu_md = tmp_path / "eu.md"
++    with open(ent_jsonl, "w", encoding="utf-8") as f:
++        for p in limpias + [infiltrado]:
++            f.write(json.dumps({**p, "licencia": "Public Domain"}) + "\n")
++    with open(prot_jsonl, "w", encoding="utf-8") as f:
++        f.write(json.dumps(prot) + "\n")
++
++    res = pdmx.ingerir_fuentes(
++        [str(ent_jsonl)],
++        str(out_jsonl),
++        deduplicar=True,
++        protegido=[str(prot_jsonl)],
++        excluir_protegidos=True,
++        umbral_lambda_protegido=16,
++        resumen_eu_json=str(eu_json),
++        resumen_eu_md=str(eu_md),
++    )
++    assert res["cruce_protegido"]["n_marcadas_total"] == 1
++    assert res["n_conservadas"] == len(limpias)
++    eu = json.loads(eu_json.read_text(encoding="utf-8"))
++    assert eu["esquema"] == "eu_ai_act_gpai_training_summary_v1"
++    assert eu["politica_derechos_autor"]["fuga_clusters_train_val_test"] == 0
++    assert "## Desglose por origen" in eu_md.read_text(encoding="utf-8")
++
++
++def test_decodificador_estilo_clonacion_smc_y_cache_train(tmp_path):
++    voc = Vocab(["bach", "folk"])
++    pz = _pieza_melodica(5, compases=8, fuente="bach", partes=1)
++    c, _ = codificar(pz, voc, eco=True, relativo=True)
++    dec = Decodificador(voc, eco=True, relativo=True)
++    for tok_id in c.ids[:6]:
++        dec.paso(tok_id)
++    assert dec.estilo == "bach"
++    clon = _clonar_dec(dec)
++    assert clon.estilo == "bach"
++
++    piezas = []
++    for k in range(36):
++        p = pieza_sintetica(semilla=k, compases=8)
++        p["id"] = f"lib_{k}#0"
++        piezas.append(p)
++    ruta_datos = tmp_path / "mini.jsonl"
++    ruta_datos.write_text("\n".join(json.dumps(p) for p in piezas) + "\n", encoding="utf-8")
++    ruta_cache = tmp_path / "cache.pkl"
++
++    entrenar_main([
++        "--datos", str(ruta_datos), "--modo", "eco_rel", "--preset", "nano", "--ctx", "192",
++        "--pasos", "2", "--eval_cada", "0", "--device", "cpu", "--tokens_por_lote", "384",
++        "--hilos", "1", "--cache", str(ruta_cache), "--out", str(tmp_path / "r1"),
++    ])
++    with open(ruta_cache, "rb") as fc:
++        assert len(pickle.load(fc)) == 3
++
++    ev_mod = _cargar_script("evaluar_ckpts")
++    with pytest.warns(RuntimeWarning, match="incompatible"):
++        log2 = entrenar_main([
++            "--datos", str(ruta_datos), "--modo", "eco_rel", "--preset", "nano", "--ctx", "192",
++            "--pasos", "2", "--eval_cada", "0", "--device", "cpu", "--tokens_por_lote", "384",
++            "--hilos", "1", "--cache", str(ruta_cache), "--goldfish_k", "4",
++            "--goldfish_modo", "crudo", "--out", str(tmp_path / "r2"),
++        ])
++    assert log2["goldfish"]["modo"] == "crudo"
++    with open(ruta_cache, "rb") as fc:
++        carg = pickle.load(fc)
++    assert len(carg) == 4 and carg[3]["goldfish_modo"] == "crudo"
++
++    with pytest.warns(RuntimeWarning, match="incompatible"):
++        entrenar_main([
++            "--datos", str(ruta_datos), "--modo", "eco_rel", "--preset", "nano", "--ctx", "192",
++            "--pasos", "2", "--eval_cada", "0", "--device", "cpu", "--tokens_por_lote", "384",
++            "--hilos", "1", "--cache", str(ruta_cache), "--goldfish_k", "4",
++            "--goldfish_modo", "crudo", "--goldfish_df_max", "1", "--out", str(tmp_path / "r3"),
++        ])
++    with open(ruta_cache, "rb") as fc:
++        carg2 = pickle.load(fc)
++    assert len(carg2) == 4 and carg2[3]["goldfish_df_max"] == 1 and carg2[3]["goldfish_sal"] == "fuga-gim-v1"
++
++    # evaluar_ckpts carga cache de 4 elementos sin ValueError
++    res_ev = ev_mod.evaluar([str(tmp_path / "r2" / "modelo.pt")], str(ruta_cache), str(tmp_path / "t.pkl"), str(ruta_datos), device="cpu")
++    assert len(res_ev["evaluaciones"]) == 1
++    _, _, m_col = colar(carg[0], [0])
++    assert bool(m_col.any()) and any(seq[2] is not None for seq in carg[0])
++
++
++def test_compuerta_rfc3_detecta_d7_y_gim_y_bloquea_export(tmp_path):
++    am = _cargar_script("analizar_muestras")
++    ex = _cargar_script("exportar_hf")
++
++    tr = []
++    for i in range(28):
++        p = _pieza_melodica(50 + i, compases=16, fuente="folk" if i % 2 == 0 else "bach", partes=1 if i % 2 == 0 else 2)
++        p["cluster_id"] = f"cl_tr_{i}"
++        tr.append(p)
++    te = []
++    for i in range(6):
++        p = _pieza_melodica(150 + i, compases=16, fuente="folk", partes=1)
++        p["cluster_id"] = f"cl_te_{i}"
++        te.append(p)
++    buenas = [_pieza_melodica(250 + i, compases=16, fuente="folk" if i % 2 == 0 else "bach", partes=1 if i % 2 == 0 else 2) for i in range(4)]
++
++    ok_res = am.evaluar_muestras_rfc3(buenas, tr, te, compases=16)
++    assert ok_res["compuerta_rfc3"]["pasa"] is True
++    assert am.es_bucle_d7(buenas[0], min_compases=12) is False
++
++    lote_d7 = [ech.destruir(buenas[0], "D7", semilla=0), ech.destruir(buenas[1], "D7", semilla=1)]
++    assert am.es_bucle_d7(lote_d7[0], min_compases=12) is True
++    notas_tardias = [n for n in buenas[0]["notas"] if n[0] < 4 * 48] + [
++        (4 * 48 + b * 48 + (b % 2) * 0 + off, 12, 60 + (b % 2) * 4 + k * 2, 0)
++        for b in range(12)
++        for k, off in enumerate((0, 24))
++    ]
++    bucle_tardio = {**buenas[0], "compases": [i * 48 for i in range(16)], "notas": sorted(notas_tardias)}
++    assert am.es_bucle_d7(bucle_tardio, min_compases=12) is True
++    res_d7 = am.evaluar_muestras_rfc3(lote_d7, tr, te, compases=16)
++    assert res_d7["compuerta_rfc3"]["pasa"] is False and "bucle_d7" in res_d7["compuerta_rfc3"]["motivos_fallo"]
++
++    copia_tr = {**tr[0], "id": "copia_tr#0", "notas": [[o, d, p + 5, v] for o, d, p, v in tr[0]["notas"]]}
++    res_gim = am.evaluar_muestras_rfc3([copia_tr, buenas[1]], tr, te, compases=16)
++    assert res_gim["compuerta_rfc3"]["pasa"] is False and "memorizacion_gim" in res_gim["compuerta_rfc3"]["motivos_fallo"]
++
++    # Verifica bloqueo efectivo de exportar_hf --exigir_compuerta cuando analisis_muestras falla
++    piezas = [{**pieza_sintetica(semilla=k, compases=8), "id": f"p{k}#0"} for k in range(36)]
++    ruta_d = tmp_path / "d.jsonl"
++    ruta_d.write_text("\n".join(json.dumps(p) for p in piezas) + "\n", encoding="utf-8")
++    run_dir = tmp_path / "run"
++    entrenar_main(["--datos", str(ruta_d), "--modo", "eco_rel", "--preset", "nano", "--ctx", "192",
++                   "--pasos", "2", "--eval_cada", "0", "--device", "cpu", "--tokens_por_lote", "384",
++                   "--hilos", "1", "--out", str(run_dir)])
++    pytest.importorskip("safetensors")
++    with pytest.raises(RuntimeError, match="requiere compuerta_rfc3"):
++        ex.main(["--ckpt", str(run_dir / "modelo.pt"), "--run", str(run_dir), "--out", str(tmp_path / "hf_sin_an"), "--exigir_compuerta"])
++    (run_dir / "analisis_muestras.json").write_text(json.dumps({
++        "base_real": {"test_real_copia4": 0.0, "test_real_copia2": 0.0, "test_real_repeticion": 0.1, "test_real_en_escala": 0.9},
++        "muestras": [{"muestra": 0, "notas": 10, "copia4": 0.0, "copia2": 0.0, "en_escala": 0.9, "repeticion": 0.1, "modo": "major"}],
++    }), encoding="utf-8")
++    with pytest.raises(RuntimeError, match="requiere compuerta_rfc3"):
++        ex.main(["--ckpt", str(run_dir / "modelo.pt"), "--run", str(run_dir), "--out", str(tmp_path / "hf_sin_clave"), "--exigir_compuerta"])
++    (run_dir / "analisis_muestras.json").write_text(json.dumps({
++        "base_real": {"test_real_copia4": 0.0, "test_real_copia2": 0.0, "test_real_repeticion": 0.1, "test_real_en_escala": 0.9},
++        "muestras": [{"muestra": 0, "notas": 10, "copia4": 0.0, "copia2": 0.0, "en_escala": 0.9, "repeticion": 0.1, "modo": "major"}],
++        "compuerta_rfc3": {"pasa": False, "motivos_fallo": ["bucle_d7"]},
++    }), encoding="utf-8")
++    with pytest.raises(RuntimeError, match="compuerta RFC-FUGA-3 rechazada"):
++        ex.main(["--ckpt", str(run_dir / "modelo.pt"), "--run", str(run_dir), "--out", str(tmp_path / "hf"), "--exigir_compuerta"])
++
++
++def test_runpod_lanzar_ensayo_paso5_sin_red():
++    lz = _cargar_script("lanzar", "scripts/runpod/lanzar.py")
++    spec = lz.especificacion(
++        "NVIDIA L40S",
++        "SECURE",
++        "7ab7fced",
++        plan="ensayo_paso5",
++        max_horas=1,
++        bundle_hf="corridas/ensayo_paso5/codigo.tar.gz",
++        bundle_sha256="abc123",
++    )
++    assert spec["env"]["FUGA_PLAN"] == "ensayo_paso5"
++    assert spec["env"]["FUGA_BUNDLE_HF"] == "corridas/ensayo_paso5/codigo.tar.gz"
++    assert spec["env"]["FUGA_BUNDLE_SHA256"] == "abc123"
++    assert "FUGA_BUNDLE_HF" in lz.ARRANQUE
++
++    class _CliStub:
++        def __init__(self):
++            self.detenidos = []
++
++        def pod(self, _pid):
++            return {"status": "RUNNING", "cost": 1.09}
++
++        def detener(self, pid):
++            self.detenidos.append(pid)
++
++    cli = _CliStub()
++    reloj = iter([0.0, 50.0, 200.0])
++    res_ok = lz.vigilar(
++        cli,
++        "pod1",
++        creado=0.0,
++        max_horas=1.0,
++        cada_s=25,
++        leer=lambda: {"cadena.log": "", "arranque.log": "### 2026-12-14 ENSAYO PASO 5 TERMINADO"},
++        dormir=lambda _s: None,
++        ahora=lambda: next(reloj, 300.0),
++        decir=lambda _m: None,
++    )
++    assert res_ok == "ok" and cli.detenidos == ["pod1"]

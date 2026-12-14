@@ -48,18 +48,30 @@ ARCHIVO_CLAVE = os.path.join(os.path.expanduser("~"), ".runpod", "fuga_api_key")
 ESTADO = os.path.join(RAIZ, "runs", "runpod_pod.json")
 REGISTRO_HF = "esraderey/fuga-datos"
 RUTA_LATIDO = "corridas/final_h100"
+RUTA_LATIDO_PASO5 = "corridas/ensayo_paso5"
 FIN_OK, FIN_MAL = "CADENA FINAL TERMINADA", "CADENA FINAL FALLÓ"
+FIN_PASO5_OK, FIN_PASO5_MAL = "ENSAYO PASO 5 TERMINADO", "ENSAYO PASO 5 FALLÓ"
 VIVOS = ("PROVISIONING", "STARTING", "RUNNING")
 # El pod se detiene a sí mismo con runpodctl o, si no lo hay, con la API v2 y su clave propia (RUNPOD_API_KEY).
 PARAR = ('runpodctl pod stop "$RUNPOD_POD_ID" >/dev/null 2>&1 || curl -fsS -X POST '
          '"https://api.runpod.io/v2/pods/$RUNPOD_POD_ID/action" -H "Authorization: Bearer $RUNPOD_API_KEY" '
          '-H "Content-Type: application/json" -d \'{"action":"stop"}\'')
-# Arranque del contenedor: temporizador de seguridad, clon del commit exacto, arranque de FUGA y servicios de la imagen.
+BUNDLE_PREP = (
+    'if [ -n "${FUGA_BUNDLE_HF:-}" ]; then '
+    'python -m pip install -q huggingface_hub && '
+    'python -c "import hashlib,os,tarfile; from huggingface_hub import hf_hub_download; '
+    'p=hf_hub_download(\'esraderey/fuga-datos\', os.environ[\'FUGA_BUNDLE_HF\'], repo_type=\'dataset\'); '
+    'h=hashlib.sha256(open(p,\'rb\').read()).hexdigest(); '
+    'assert h==os.environ[\'FUGA_BUNDLE_SHA256\'], (h, os.environ[\'FUGA_BUNDLE_SHA256\']); '
+    'tarfile.open(p,\'r:gz\').extractall(\'/workspace/fuga\')"; '
+    'fi; '
+)
+# Arranque del contenedor: temporizador de seguridad, clon del commit exacto, bundle opcional, arranque de FUGA y servicios de la imagen.
 ARRANQUE = (
     'parar() { ' + PARAR + '; }; '
     '(sleep $(( ${FUGA_MAX_HORAS:-3} * 3600 )); parar) >/dev/null 2>&1 & '
     '( (mkdir -p /workspace && cd /workspace && { [ -d fuga/.git ] || git clone -q ' + REPO_GIT + '; } && cd fuga '
-    '&& git fetch -q origin && git checkout -q "$FUGA_COMMIT" && bash scripts/runpod/arranque.sh) '
+    '&& git fetch -q origin && git checkout -q "$FUGA_COMMIT" && ' + BUNDLE_PREP + 'bash scripts/runpod/arranque.sh) '
     '> /workspace/arranque.salida.log 2>&1 || parar ) & '
     'if [ -x /start.sh ]; then exec /start.sh; else exec sleep infinity; fi'
 )
@@ -131,16 +143,20 @@ def elegir_oferta(ofs: list[dict], precio_max: float) -> dict | None:
 
 
 def especificacion(gpu: str, nube: str, commit: str, plan: str = "final", repo_hf: str = "esraderey/fuga-s-eco-rel",
-                   max_horas: int = 3, secreto: str = "hf_token", precio_hora: float = 3.0, volumen_gb: int = 40) -> dict:
+                   max_horas: int = 3, secreto: str = "hf_token", precio_hora: float = 3.0, volumen_gb: int = 40,
+                   bundle_hf: str = "", bundle_sha256: str = "") -> dict:
     """Cuerpo de POST /v2/pods (una sola GPU por pod en la v2). El token de Hugging Face va como referencia a un
     secreto de RunPod, nunca como valor."""
+    env = {"HF_TOKEN": "{{ RUNPOD_SECRET_" + secreto + " }}", "FUGA_COMMIT": commit, "FUGA_PLAN": plan,
+           "FUGA_REPO_HF": repo_hf, "FUGA_APAGAR": "1", "FUGA_MAX_HORAS": str(int(max_horas)),
+           "FUGA_PRECIO_HORA": f"{precio_hora:.2f}"}
+    if bundle_hf:
+        env["FUGA_BUNDLE_HF"] = bundle_hf
+        env["FUGA_BUNDLE_SHA256"] = bundle_sha256
     return {"name": NOMBRE, "image": IMAGEN, "cloud": nube,
             "gpu": {"id": gpu, "count": 1, "minCudaVersion": CUDA_MIN},
             "disk": 20, "mounts": {"persistent": {"size": volumen_gb, "path": "/workspace"}}, "ports": ["22/tcp"],
-            "env": {"HF_TOKEN": "{{ RUNPOD_SECRET_" + secreto + " }}", "FUGA_COMMIT": commit, "FUGA_PLAN": plan,
-                    "FUGA_REPO_HF": repo_hf, "FUGA_APAGAR": "1", "FUGA_MAX_HORAS": str(int(max_horas)),
-                    "FUGA_PRECIO_HORA": f"{precio_hora:.2f}"},
-            "cmd": ["bash", "-c", ARRANQUE]}
+            "env": env, "cmd": ["bash", "-c", ARRANQUE]}
 
 
 def parsear_sse(lineas) -> list[str]:
@@ -245,8 +261,8 @@ class Cliente:
         return parsear_sse(lineas)
 
 
-def commit_publicado() -> str:
-    """SHA del commit actual, exigiendo que esté en el remoto y que no haya cambios sin confirmar en archivos versionados."""
+def commit_publicado(permitir_sucio: bool = False) -> str:
+    """SHA del commit actual, exigiendo que esté en el remoto y opcionalmente sin cambios sin confirmar."""
     def git(*a):
         return subprocess.run(["git", *a], cwd=RAIZ, capture_output=True, text=True).stdout.strip()
     sha = git("rev-parse", "HEAD")
@@ -255,9 +271,10 @@ def commit_publicado() -> str:
     git("fetch", "-q", "origin")
     if not git("branch", "-r", "--contains", sha):
         raise RuntimeError(f"el commit {sha[:10]} no está en GitHub: haz push antes de lanzar")
-    sucios = [ln for ln in git("status", "--porcelain", "--untracked-files=no").splitlines() if not ln.endswith("cadena.log")]
-    if sucios:
-        raise RuntimeError("hay cambios sin confirmar en archivos versionados: " + "; ".join(sucios[:5]))
+    if not permitir_sucio:
+        sucios = [ln for ln in git("status", "--porcelain", "--untracked-files=no").splitlines() if not ln.endswith("cadena.log")]
+        if sucios:
+            raise RuntimeError("hay cambios sin confirmar en archivos versionados: " + "; ".join(sucios[:5]))
     return sha
 
 
@@ -321,7 +338,11 @@ def vigilar(cli: Cliente, pid: str, creado: float, max_horas: float, cada_s: int
             ultimo = pr
             decir(f"[{time.strftime('%H:%M')}] {pr} | pod {st} | {(t - creado)/60:.0f} min | ~{(t - creado)/3600*float(pod.get('cost') or 0):.2f} USD")
         todo = reg["cadena.log"] + reg["arranque.log"]
-        resultado = "ok" if FIN_OK in todo else "fallo" if (FIN_MAL in todo or "ARRANQUE FALLÓ" in todo) else None
+        resultado = (
+            "ok" if (FIN_OK in todo or FIN_PASO5_OK in todo)
+            else "fallo" if (FIN_MAL in todo or FIN_PASO5_MAL in todo or "ARRANQUE FALLÓ" in todo)
+            else None
+        )
         if st == "ERROR":
             decir("el pod está en ERROR: lo detengo")
             volcar_registros()
@@ -332,7 +353,8 @@ def vigilar(cli: Cliente, pid: str, creado: float, max_horas: float, cada_s: int
             return resultado or "parado"
         if resultado:
             fin_visto = fin_visto or t
-            if t - fin_visto > 360:          # 6 min de gracia para que el pod se detenga solo
+            espera_fin = 90 if cada_s <= 30 else 360
+            if t - fin_visto > espera_fin:
                 decir("el pod no se detuvo solo: lo detengo")
                 cli.detener(pid)
                 return resultado
@@ -351,7 +373,7 @@ def vigilar(cli: Cliente, pid: str, creado: float, max_horas: float, cada_s: int
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Pod de RunPod del entrenamiento final de FUGA")
     ap.add_argument("accion", choices=["clave", "simulacro", "crear", "vigilar", "registros", "estado", "detener", "eliminar"])
-    ap.add_argument("--plan", choices=["final", "completo"], default="final")
+    ap.add_argument("--plan", choices=["final", "completo", "ensayo_paso5"], default="final")
     ap.add_argument("--repo_hf", default="esraderey/fuga-s-eco-rel")
     ap.add_argument("--gpu", choices=sorted(FAMILIAS), default="h100", help="familia de GPU a alquilar")
     ap.add_argument("--precio_max", type=float, default=3.0, help="USD por hora que no se debe superar")
@@ -359,6 +381,9 @@ def main(argv=None) -> int:
                     help="tope de vida del pod; pasado ese tiempo se detiene (0 = el de la familia: 3 h, o 4 h en A40 y RTX 4090)")
     ap.add_argument("--secreto", default="hf_token", help="nombre del secreto de RunPod con el token de Hugging Face")
     ap.add_argument("--pod", default="", help="id del pod (por defecto, el registrado en runs/runpod_pod.json)")
+    ap.add_argument("--cada_s", type=int, default=0, help="segundos entre comprobaciones en vigilar (0 = automatico)")
+    ap.add_argument("--bundle_hf", default="", help="ruta en esraderey/fuga-datos del tar.gz con codigo local")
+    ap.add_argument("--bundle_sha256", default="", help="SHA-256 esperado de --bundle_hf")
     ap.add_argument("--confirmar", action="store_true")
     a = ap.parse_args(argv)
     try:
@@ -389,9 +414,11 @@ def _ejecutar(a) -> int:
         print("falta la API key de RunPod: ejecuta `python scripts/runpod/lanzar.py clave` en tu terminal", file=sys.stderr)
         return 2
     cli = Cliente(clave)
-    a.max_horas = a.max_horas or TOPE_HORAS[a.gpu]
+    a.max_horas = a.max_horas or (1 if a.plan == "ensayo_paso5" else TOPE_HORAS[a.gpu])
     if a.accion in ("simulacro", "crear"):
-        commit = commit_publicado()
+        if bool(a.bundle_hf) != bool(a.bundle_sha256):
+            raise RuntimeError("--bundle_hf y --bundle_sha256 deben usarse juntos")
+        commit = commit_publicado(permitir_sucio=bool(a.bundle_hf))
         familia = FAMILIAS[a.gpu]
         try:
             ofs = cli.precios(familia)
@@ -411,7 +438,7 @@ def _ejecutar(a) -> int:
         precio = oferta["precio_peor"]
         print(f"se probaría, en este orden: {oferta['gpus']} en {oferta['nube']}")
         print(f"imagen {IMAGEN} | CUDA del host >= {CUDA_MIN} | volumen 40 GB en /workspace | commit {commit[:10]} | plan {a.plan}")
-        h0, h1 = HORAS_ESTIMADAS[a.gpu]
+        h0, h1 = (0.08, 0.20) if a.plan == "ensayo_paso5" else HORAS_ESTIMADAS[a.gpu]
         print(f"precio: hasta {precio:.2f} USD/h | estimado {h0:.1f} a {h1:.1f} h = {h0 * oferta['precio']:.2f} a {h1 * precio:.2f} USD | "
               f"tope {a.max_horas} h = {a.max_horas * precio:.2f} USD como máximo")
         secretos = cli.secretos()
@@ -429,7 +456,10 @@ def _ejecutar(a) -> int:
             return 0
 
         def construir(gpu):
-            return especificacion(gpu, oferta["nube"], commit, a.plan, a.repo_hf, a.max_horas, a.secreto, precio)
+            return especificacion(
+                gpu, oferta["nube"], commit, a.plan, a.repo_hf, a.max_horas, a.secreto, precio,
+                bundle_hf=a.bundle_hf, bundle_sha256=a.bundle_sha256,
+            )
         pod, intentos = cli.crear_primero(oferta["gpus"], construir)
         for i in intentos:
             print("  " + i)
@@ -441,11 +471,12 @@ def _ejecutar(a) -> int:
             cli.eliminar(pod["id"])
             print(f"el pod salía a {coste:.2f} USD/h, por encima del tope; eliminado")
             return 3
+        ruta_lat = RUTA_LATIDO_PASO5 if a.plan == "ensayo_paso5" else RUTA_LATIDO
         os.makedirs(os.path.dirname(ESTADO), exist_ok=True)
         with open(ESTADO, "w", encoding="utf-8") as f:
             json.dump({"id": pod["id"], "creado": time.time(), "creado_local": time.strftime("%Y-%m-%d %H:%M:%S"),
                        "cost": coste, "gpu": (pod.get("gpu") or {}).get("id"), "nube": pod.get("cloud") or oferta["nube"],
-                       "commit": commit, "plan": a.plan, "max_horas": a.max_horas}, f, indent=1)
+                       "commit": commit, "plan": a.plan, "max_horas": a.max_horas, "ruta_latido": ruta_lat}, f, indent=1)
         print(f"POD CREADO {pod['id']} ({(pod.get('gpu') or {}).get('id')}) a {coste:.2f} USD/h. "
               "Siguiente: python scripts/runpod/lanzar.py vigilar")
         return 0
@@ -461,8 +492,10 @@ def _ejecutar(a) -> int:
             print(ln)
         return 0
     if a.accion == "vigilar":
+        ruta_lat = est.get("ruta_latido", RUTA_LATIDO)
+        cada = a.cada_s or (25 if est.get("plan") == "ensayo_paso5" else 120)
         r = vigilar(cli, est["id"], est.get("creado", time.time()), est.get("max_horas", a.max_horas),
-                    ver_registros=lambda: cli.registros(est["id"]))
+                    cada_s=cada, leer=lambda: leer_latido(ruta=ruta_lat), ver_registros=lambda: cli.registros(est["id"]))
         print("RESULTADO DE LA VIGILANCIA:", r)
         return 0 if r == "ok" else 1
     if a.accion == "detener":

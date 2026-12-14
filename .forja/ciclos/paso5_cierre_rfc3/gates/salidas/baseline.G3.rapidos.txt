@@ -1,0 +1,18 @@
+........................................................................ [ 74%]
+.........................                                                [100%]
+============================== warnings summary ===============================
+tests/test_paso4.py::test_colar_cubetas_exactitud_tope_ctx_y_compile_fallback
+  D:\fuga\fuga\train.py:226: RuntimeWarning: torch.compile no disponible (BackendCompilerFailed: backend='inductor' raised:
+  RuntimeError: Compiler: cl is not found.
+  
+  Set TORCH_LOGS="+dynamo" and TORCHDYNAMO_VERBOSE=1 for more information
+  
+  
+  You can suppress this exception and fall back to eager by setting:
+      import torch._dynamo
+      torch._dynamo.config.suppress_errors = True
+  ); usando modo eager
+    model_exec, info_compile = (preparar_compile(model, dev, bf16) if a.compile
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+97 passed, 1 warning in 75.09s (0:01:15)

@@ -1,0 +1,15 @@
+{
+  "README.md": "c663a53474c298ca8c8b6694dbe21a0c8b0b9aca6c0c012fc37f1c1252be75e4",
+  "fuga/data.py": "80451b6f79df548928561d0cfdc47feac712e3acde17f0bbece93990883526aa",
+  "fuga/ech.py": "aa8a8cb6ab5d22121dc1e98868126dd1cc365fd65ab309e86e56850d1d1c0f93",
+  "fuga/gim.py": "3d397b3f560c9498a5024447193fa79b5d009a328fed0ef038b98360645aeea1",
+  "fuga/smc.py": "051cdd8ad2f95ef4f3a2f07f5418e328d13bcb6b5f98848126f6d9b64d2c3828",
+  "fuga/tokenizer.py": "b1893fb8998ec140ad2c17776364d8743b7809f0f0ad545a4574f223d9e56604",
+  "fuga/train.py": "e1a5a14d6f4c3c8e6112c650d32055a83a1f4a27b7002898c518935ffe1058ee",
+  "rfc/RFC-FUGA-3.md": "172b2d99be32ede670066a565e89ceee979309e4bab3d102e5bbb2c15b9d8e66",
+  "scripts/analizar_muestras.py": "31d08f417daee511aae9d2d428753a72715fff2e4de81714eba17cc8901d0f24",
+  "scripts/cadena_final.py": "8e437926d0d03ddd70191588b498c3a0ff2a3b6dd7af5ecfcd21deb87ef97bba",
+  "scripts/evaluar_ckpts.py": "4a722b873d26a7ebe8c95d8578c5d6dd855027f7371cf0893353c6693e3d6262",
+  "scripts/exportar_hf.py": "b96870b82bfb0ace329d312b758f7eca81a845300a2e58d9faf80057e4f27b85",
+  "scripts/extraer_pdmx.py": "983846d3694239f4799f9d8309fa06fc56b937160d917088577ed348868ef62e"
+}

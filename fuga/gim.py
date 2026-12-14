@@ -408,21 +408,78 @@ def _hash_goldfish(kappa: tuple[int, ...], sal: str) -> int:
     return int.from_bytes(h.digest(), "little")
 
 
+def _grupos_crudos_ticks(pieza: dict) -> list[tuple[int, list[tuple[int, int, int, int]]]]:
+    notas = sorted(
+        (
+            (int(o), max(1, int(d)), int(p), int(v))
+            for o, d, p, v in pieza.get("notas", [])
+            if int(v) < MAX_PARTES
+        ),
+        key=lambda x: (x[0], -x[2], x[3]),
+    )
+    if not notas:
+        return []
+    grupos: list[tuple[int, list[tuple[int, int, int, int]]]] = []
+    on_act = notas[0][0]
+    buf: list[tuple[int, int, int, int]] = [notas[0]]
+    for n in notas[1:]:
+        if n[0] == on_act:
+            buf.append(n)
+        else:
+            grupos.append((on_act, buf))
+            on_act = n[0]
+            buf = [n]
+    grupos.append((on_act, buf))
+    return grupos
+
+
+def _secuencia_cruda_ataques(
+    pieza: dict,
+    grupos: Sequence[tuple[int, list[tuple[int, int, int, int]]]] | None = None,
+) -> list[int]:
+    """Tokens crudos por grupo de ataque (dependientes de altura absoluta, duracion e IOI en ticks)."""
+    gr = _grupos_crudos_ticks(pieza) if grupos is None else grupos
+    if len(gr) < 2:
+        return []
+    out: list[int] = []
+    for i in range(1, len(gr)):
+        on_i, notes_i = gr[i]
+        ioi = min(512, max(1, on_i - gr[i - 1][0]))
+        s_abs = max(n[2] for n in notes_i)
+        d_max = min(256, max(1, max(n[1] for n in notes_i)))
+        out.append(((s_abs + 1) * 513 + ioi) * 257 + d_max)
+    return out
+
+
 def tabla_df_goldfish(
     piezas: Sequence[dict],
     ventana: int = 4,
     h_cluster: int = 8,
     umbral_jaccard: float = 0.5,
+    modo: str = "invariante",
 ) -> dict[tuple[int, ...], int]:
-    """Frecuencia documental por clúster invariante de cada `ventana`-grama de φ_A."""
+    """Frecuencia documental por clúster invariante (o por fuente/origen en modo crudo)."""
+    if modo not in ("invariante", "crudo"):
+        raise ValueError(f"Modo Goldfish desconocido: {modo!r}")
     if not piezas:
         return {}
+    if modo == "crudo":
+        cids = [str(p["cluster_id"]) if p.get("cluster_id") else _origen_de(p, i) for i, p in enumerate(piezas)]
+        df_sets: dict[tuple[int, ...], set[str]] = defaultdict(set)
+        for p, cid in zip(piezas, cids, strict=True):
+            toks = tuple(_secuencia_cruda_ataques(p))
+            if len(toks) < ventana:
+                continue
+            for i in range(len(toks) - ventana + 1):
+                df_sets[toks[i : i + ventana]].add(cid)
+        return {k: len(v) for k, v in df_sets.items()}
+
     if all(p.get("cluster_id") for p in piezas):
         cids = [str(p["cluster_id"]) for p in piezas]
     else:
         et, _ = etiquetar_clusters(piezas, h=h_cluster, umbral_jaccard=umbral_jaccard, modo="invariante")
         cids = [str(p["cluster_id"]) for p in et]
-    df_sets: dict[tuple[int, ...], set[str]] = defaultdict(set)
+    df_sets = defaultdict(set)
     for p, cid in zip(piezas, cids, strict=True):
         toks = tuple(_codificar_token(t) for t in secuencia_invariante(p, max_compases=None))
         if len(toks) < ventana:
@@ -440,20 +497,30 @@ def indices_ataques_goldfish(
     df_tabla: dict[tuple[int, ...], int] | None = None,
     ventana: int = 4,
     eximir_repeticion_interna: bool = True,
+    modo: str = "invariante",
 ) -> set[int]:
-    """Índices de grupos de ataque de `pieza` cuya pérdida se enmascara (invariante a transposición/tempo)."""
+    """Índices de grupos de ataque de `pieza` cuya pérdida se enmascara (`invariante` o `crudo`)."""
+    if modo not in ("invariante", "crudo"):
+        raise ValueError(f"Modo Goldfish desconocido: {modo!r}")
     if k <= 0:
         return set()
-    eventos, _ = a_segundos(pieza, max_compases=None)
-    if not eventos:
-        return set()
-    grupos = agrupar_ataques(eventos, tol_s=TOL_ACORDE_S)
-    toks = [_codificar_token(t) for t in _secuencia_desde_eventos(eventos, tol_s=TOL_ACORDE_S)]
-    if len(toks) < ventana or len(grupos) <= ventana:
+    if modo == "crudo":
+        grupos_tk = _grupos_crudos_ticks(pieza)
+        toks = _secuencia_cruda_ataques(pieza, grupos_tk)
+        n_grupos = len(grupos_tk)
+    else:
+        eventos, _ = a_segundos(pieza, max_compases=None)
+        if not eventos:
+            return set()
+        grupos = agrupar_ataques(eventos, tol_s=TOL_ACORDE_S)
+        toks = [_codificar_token(t) for t in _secuencia_desde_eventos(eventos, tol_s=TOL_ACORDE_S)]
+        n_grupos = len(grupos)
+
+    if len(toks) < ventana or n_grupos <= ventana:
         return set()
     enmascarados: set[int] = set()
     vistos: set[tuple[int, ...]] = set()
-    for g in range(ventana, len(grupos)):
+    for g in range(ventana, n_grupos):
         kappa = tuple(toks[g - ventana : g])
         if eximir_repeticion_interna and kappa in vistos:
             continue
@@ -472,8 +539,11 @@ def ataques_goldfish_pieza(
     df_tabla: dict[tuple[int, ...], int] | None = None,
     ventana: int = 4,
     eximir_repeticion_interna: bool = True,
+    modo: str = "invariante",
 ) -> set[tuple[int, int]]:
     """Coordenadas cuantizadas `(compas, pos)` cuyos tokens de nota quedan exentos de pérdida Goldfish."""
+    if modo not in ("invariante", "crudo"):
+        raise ValueError(f"Modo Goldfish desconocido: {modo!r}")
     if k <= 0 or not pieza.get("notas"):
         return set()
     idx_g = indices_ataques_goldfish(
@@ -484,9 +554,26 @@ def ataques_goldfish_pieza(
         df_tabla=df_tabla,
         ventana=ventana,
         eximir_repeticion_interna=eximir_repeticion_interna,
+        modo=modo,
     )
     if not idx_g:
         return set()
+    ini, largos = compases_de(pieza)
+    if modo == "crudo":
+        grupos_tk = _grupos_crudos_ticks(pieza)
+        out_c: set[tuple[int, int]] = set()
+        for g in sorted(idx_g):
+            if g >= len(grupos_tk):
+                continue
+            on = grupos_tk[g][0]
+            if on < ini[0]:
+                continue
+            b = bisect.bisect_right(ini, on) - 1
+            pos = on - ini[b]
+            if pos < largos[b]:
+                out_c.add((b, pos))
+        return out_c
+
     eventos, _ = a_segundos(pieza, max_compases=None)
     grupos = agrupar_ataques(eventos, tol_s=TOL_ACORDE_S)
     rangos = [
@@ -501,7 +588,6 @@ def ataques_goldfish_pieza(
         return set()
     tpq = float(pieza.get("tpq", 12) or 12)
     seg_por_tick = 60.0 / (_tempo_bpm(pieza) * tpq)
-    ini, largos = compases_de(pieza)
     inicios_r = [lo for lo, _ in rangos]
     out: set[tuple[int, int]] = set()
     for on, _dur, _pitch, parte in pieza["notas"]:
@@ -518,6 +604,230 @@ def ataques_goldfish_pieza(
             if pos < largos[b]:
                 out.add((b, pos))
     return out
+
+
+def cruzar_clusters_protegidos(
+    piezas_candidatas: Sequence[dict],
+    piezas_protegidas: Sequence[dict],
+    h: int = 8,
+    umbral_jaccard: float = 0.5,
+    umbral_lambda: int = 16,
+    excluir: bool = False,
+) -> tuple[list[dict], dict]:
+    """Cruza candidatas contra obras protegidas por clúster invariante (h-gramas) y subcadena GIM."""
+    n_cand = len(piezas_candidatas)
+    n_prot = len(piezas_protegidas)
+    if n_prot == 0 or n_cand == 0:
+        return list(piezas_candidatas), {
+            "n_candidatas": n_cand,
+            "n_protegidas": n_prot,
+            "n_marcadas_cluster": 0,
+            "n_marcadas_subcadena": 0,
+            "n_marcadas_total": 0,
+            "n_conservadas": n_cand,
+            "excluir": bool(excluir),
+            "detalle_marcadas": [],
+        }
+
+    combinadas = list(piezas_candidatas) + list(piezas_protegidas)
+    ids, padre, _ = _componentes_duplicados(
+        combinadas,
+        h=h,
+        umbral_jaccard=umbral_jaccard,
+        modo="invariante",
+    )
+    prot_por_comp: dict[int, str] = {}
+    for j in range(n_cand, len(combinadas)):
+        prot_por_comp.setdefault(padre[j], ids[j])
+
+    indice_prot = construir_indice(piezas_protegidas, k_gram=min(4, max(2, int(umbral_lambda or 4))))
+    salida: list[dict] = []
+    detalle: list[dict] = []
+    n_cluster = 0
+    n_sub = 0
+
+    for i, p in enumerate(piezas_candidatas):
+        comp_id = padre[i]
+        prot_cl = prot_por_comp.get(comp_id)
+        info = coincidencia_maxima(p, indice_prot) if umbral_lambda > 0 else {"longitud_max": 0, "id_match": None}
+        lam = int(info["longitud_max"])
+        es_cluster = prot_cl is not None
+        es_sub = umbral_lambda > 0 and lam >= umbral_lambda
+        if es_cluster or es_sub:
+            if es_cluster:
+                n_cluster += 1
+            if es_sub:
+                n_sub += 1
+            motivo = "cluster_invariante" if es_cluster else "subcadena_invariante"
+            match_id = prot_cl or str(info.get("id_match") or "")
+            marcada = {
+                **p,
+                "sospechosa_protegida": True,
+                "motivo_protegido": motivo,
+                "match_protegido_id": match_id,
+                "lambda_protegido": lam,
+            }
+            detalle.append(
+                {
+                    "id": str(p.get("id", f"cand_{i}")),
+                    "fuente": str(p.get("fuente", "")),
+                    "motivo": motivo,
+                    "match_protegido_id": match_id,
+                    "lambda_protegido": lam,
+                }
+            )
+            if not excluir:
+                salida.append(marcada)
+        else:
+            salida.append(dict(p))
+
+    resumen = {
+        "n_candidatas": n_cand,
+        "n_protegidas": n_prot,
+        "n_marcadas_cluster": n_cluster,
+        "n_marcadas_subcadena": n_sub,
+        "n_marcadas_total": len(detalle),
+        "n_conservadas": len(salida),
+        "excluir": bool(excluir),
+        "detalle_marcadas": detalle,
+    }
+    return salida, resumen
+
+
+def _particion_local(pieza: dict) -> str:
+    clave = str(pieza["cluster_id"]) if pieza.get("cluster_id") else str(pieza.get("id", "pieza")).split("#", 1)[0]
+    h_p = int(hashlib.sha1(clave.encode("utf-8")).hexdigest(), 16) % 100
+    return "val" if h_p < 5 else "test" if h_p < 10 else "train"
+
+
+def resumen_contenido_eu_ai_act(
+    piezas: Sequence[dict],
+    estadisticas_ingestion: dict | None = None,
+    nombre_corpus: str = "FUGA Symbolic Corpus",
+) -> dict:
+    """Genera resumen estructurado del contenido de entrenamiento (plantilla EU AI Act GPAI)."""
+    stats_ing = estadisticas_ingestion or {}
+    particiones = {"train": 0, "val": 0, "test": 0}
+    cids_parts: dict[str, set[str]] = defaultdict(set)
+    clusters_vistos: set[str] = set()
+    por_origen: dict[str, dict] = {}
+    total_notas = 0
+    total_compases = 0
+
+    for p in piezas:
+        part = _particion_local(p)
+        particiones[part] += 1
+        cid = p.get("cluster_id")
+        if cid:
+            scid = str(cid)
+            clusters_vistos.add(scid)
+            cids_parts[scid].add(part)
+
+        fuente = str(p.get("fuente") or "desconocida")
+        reg = por_origen.setdefault(
+            fuente,
+            {
+                "fuente": fuente,
+                "piezas": 0,
+                "notas": 0,
+                "licencias": set(),
+                "progs": set(),
+                "con_modulaciones": 0,
+            },
+        )
+        n_not = len(p.get("notas", []))
+        n_comp = len(p.get("compases", []))
+        total_notas += n_not
+        total_compases += n_comp
+        reg["piezas"] += 1
+        reg["notas"] += n_not
+        lic = str(p.get("licencia") or "").strip()
+        if lic:
+            reg["licencias"].add(lic)
+        progs = p.get("programas")
+        if isinstance(progs, dict):
+            reg["progs"].update(int(v) for v in progs.values())
+        elif isinstance(progs, (list, tuple)):
+            reg["progs"].update(int(v) for v in progs)
+        if p.get("modulaciones"):
+            reg["con_modulaciones"] += 1
+
+    fuga_clusters = sum(1 for parts in cids_parts.values() if len(parts) > 1)
+    fuentes_ord = sorted(
+        (
+            {
+                "fuente": r["fuente"],
+                "piezas": r["piezas"],
+                "notas": r["notas"],
+                "licencias": sorted(r["licencias"]),
+                "instrumentos_gm_distintos": sorted(r["progs"]),
+                "con_modulaciones": r["con_modulaciones"],
+            }
+            for r in por_origen.values()
+        ),
+        key=lambda x: (-x["piezas"], x["fuente"]),
+    )
+
+    cruce = stats_ing.get("cruce_protegido") or {
+        "n_protegidas": 0,
+        "n_marcadas_total": 0,
+        "excluir": True,
+    }
+    return {
+        "esquema": "eu_ai_act_gpai_training_summary_v1",
+        "nombre_corpus": nombre_corpus,
+        "totales": {
+            "piezas": len(piezas),
+            "clusters_invariantes": len(clusters_vistos) if clusters_vistos else len(piezas),
+            "notas": total_notas,
+            "compases": total_compases,
+            "particiones": particiones,
+        },
+        "fuentes_por_origen": fuentes_ord,
+        "politica_derechos_autor": {
+            "licencias_admitidas": ["CC0", "Public Domain", "PD"],
+            "clausulas_rechazadas": ["NC", "ND", "no_confirmada", "license_conflict"],
+            "rechazadas_por_licencia": int(stats_ing.get("rechazadas_licencia", 0)),
+            "cruce_protegido_invariante": {
+                "obras_protegidas_comparadas": int(cruce.get("n_protegidas", 0)),
+                "marcadas_total": int(cruce.get("n_marcadas_total", 0)),
+                "excluidas": bool(cruce.get("excluir", True)),
+            },
+            "deduplicacion_previa_particion": bool(clusters_vistos) and fuga_clusters == 0,
+            "fuga_clusters_train_val_test": fuga_clusters,
+        },
+    }
+
+
+def formatear_resumen_eu_md(resumen: dict) -> str:
+    """Formatea el resumen de contenido de entrenamiento en Markdown legible."""
+    tot = resumen["totales"]
+    pol = resumen["politica_derechos_autor"]
+    parts = tot["particiones"]
+    cruce = pol["cruce_protegido_invariante"]
+    lineas = [
+        f"# Resumen de contenido de entrenamiento — {resumen['nombre_corpus']}",
+        "",
+        f"- Esquema: `{resumen['esquema']}`",
+        f"- Piezas: **{tot['piezas']}** (`{tot['clusters_invariantes']}` clústeres invariantes) · Notas: **{tot['notas']}** · Compases: **{tot['compases']}**",
+        f"- Partición sin fuga: `train={parts['train']}`, `val={parts['val']}`, `test={parts['test']}` (clústeres compartidos: **{pol['fuga_clusters_train_val_test']}**)",
+        "",
+        "## Política de cumplimiento de derechos de autor",
+        "",
+        f"- Licencias admitidas: `{', '.join(pol['licencias_admitidas'])}`",
+        f"- Cláusulas rechazadas: `{', '.join(pol['clausulas_rechazadas'])}` (rechazadas en ingestión: **{pol['rechazadas_por_licencia']}**)",
+        f"- Cruce invariante contra obras protegidas: **{cruce['marcadas_total']}** coincidencias sobre **{cruce['obras_protegidas_comparadas']}** referencias (`excluidas={cruce['excluidas']}`)",
+        "",
+        "## Desglose por origen",
+        "",
+        "| Fuente | Piezas | Notas | Licencias | Programas GM | Con modulaciones |",
+        "|---|---:|---:|---|---|---:|",
+    ]
+    for f in resumen["fuentes_por_origen"]:
+        lics = ", ".join(f["licencias"]) or "—"
+        progs = ", ".join(str(x) for x in f["instrumentos_gm_distintos"][:8]) or "—"
+        lineas.append(f"| `{f['fuente']}` | {f['piezas']} | {f['notas']} | {lics} | {progs} | {f['con_modulaciones']} |")
+    return "\n".join(lineas) + "\n"
 
 
 def auditar_memorizacion(

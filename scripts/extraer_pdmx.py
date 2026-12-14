@@ -21,6 +21,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
+from collections.abc import Sequence
 from fractions import Fraction
 from pathlib import Path
 
@@ -612,6 +613,38 @@ def _buscar_en_catalogo(catalogo: dict[str, dict], rel: str, nombre: str) -> dic
     return catalogo.get(rel) or catalogo.get(nombre)
 
 
+def _cargar_coleccion_simple(entradas: Sequence[str], fuente_defecto: str = "protegido") -> list[dict]:
+    """Carga piezas de referencia (JSONL, MusicXML, MXL o MIDI) para cruce contra obras protegidas."""
+    piezas: list[dict] = []
+    exts = {".xml", ".musicxml", ".mxl", ".mid", ".midi"}
+    for ent in entradas:
+        p = Path(ent)
+        rutas: list[tuple[Path, str]] = []
+        if p.is_file():
+            if p.suffix.lower() == ".jsonl":
+                with open(p, encoding="utf-8") as f:
+                    for ln in f:
+                        if ln.strip():
+                            piezas.append(json.loads(ln))
+                continue
+            if p.suffix.lower() in exts:
+                rutas.append((p, p.name))
+        elif p.is_dir():
+            for f in sorted(p.rglob("*")):
+                if f.is_file() and f.suffix.lower() in exts:
+                    rutas.append((f, f.relative_to(p).as_posix()))
+        for ruta, rel in rutas:
+            ext = ruta.suffix.lower()
+            pz = (
+                cargar_midi(ruta, pieza_id=f"{rel}#0", fuente=fuente_defecto)
+                if ext in (".mid", ".midi")
+                else cargar_musicxml(ruta, pieza_id=f"{rel}#0", fuente=fuente_defecto)
+            )
+            if pz is not None:
+                piezas.append(pz)
+    return piezas
+
+
 def ingerir_fuentes(
     entradas: list[str],
     out_jsonl: str,
@@ -622,8 +655,13 @@ def ingerir_fuentes(
     umbral_jaccard: float = 0.5,
     limite: int = 0,
     exigir_licencia: bool = False,
+    protegido: Sequence[str] | None = None,
+    excluir_protegidos: bool = True,
+    umbral_lambda_protegido: int = 16,
+    resumen_eu_json: str = "",
+    resumen_eu_md: str = "",
 ) -> dict:
-    """Ingiere XML/MusicXML/MXL/MIDI o JSONL existente, filtra licencias y estampa `cluster_id`."""
+    """Ingiere XML/MusicXML/MXL/MIDI o JSONL existente, filtra licencias, cruza protegidos y estampa `cluster_id`."""
     cat = _leer_catalogo(Path(catalogo)) if catalogo else None
     exigir = exigir_licencia or (cat is not None)
 
@@ -698,6 +736,19 @@ def ingerir_fuentes(
         piezas_brutas = piezas_brutas[:limite]
 
     _, gim_mod, _ = _fuga_mods()
+    n_brutas = len(piezas_brutas)
+    cruce_protegido = None
+    if protegido:
+        piezas_prot = _cargar_coleccion_simple(protegido)
+        piezas_brutas, cruce_protegido = gim_mod.cruzar_clusters_protegidos(
+            piezas_brutas,
+            piezas_prot,
+            h=h_cluster,
+            umbral_jaccard=umbral_jaccard,
+            umbral_lambda=umbral_lambda_protegido,
+            excluir=excluir_protegidos,
+        )
+
     etiquetadas, stats_cl = gim_mod.etiquetar_clusters(
         piezas_brutas,
         h=h_cluster,
@@ -712,15 +763,30 @@ def ingerir_fuentes(
         for pz in etiquetadas:
             f.write(json.dumps(pz, ensure_ascii=False, separators=(",", ":")) + "\n")
 
-    return {
+    resumen_ing = {
         "entrada_archivos": len(archivos),
-        "piezas_ingeridas": len(piezas_brutas),
+        "piezas_ingeridas": n_brutas,
         "rechazadas_licencia": rechazadas_licencia,
         "descartadas_cortas": descartadas_cortas,
         "errores": errores,
         "deduplicado": bool(deduplicar),
         **stats_cl,
     }
+    if cruce_protegido is not None:
+        resumen_ing["cruce_protegido"] = cruce_protegido
+
+    if resumen_eu_json or resumen_eu_md:
+        resumen_eu = gim_mod.resumen_contenido_eu_ai_act(etiquetadas, estadisticas_ingestion=resumen_ing)
+        if resumen_eu_json:
+            p_eu = Path(resumen_eu_json)
+            p_eu.parent.mkdir(parents=True, exist_ok=True)
+            p_eu.write_text(json.dumps(resumen_eu, indent=2, ensure_ascii=False), encoding="utf-8")
+        if resumen_eu_md:
+            p_md = Path(resumen_eu_md)
+            p_md.parent.mkdir(parents=True, exist_ok=True)
+            p_md.write_text(gim_mod.formatear_resumen_eu_md(resumen_eu), encoding="utf-8")
+
+    return resumen_ing
 
 
 def main(argv=None) -> int:
@@ -733,6 +799,11 @@ def main(argv=None) -> int:
     ap.add_argument("--umbral_jaccard", type=float, default=0.5)
     ap.add_argument("--limite", type=int, default=0)
     ap.add_argument("--exigir_licencia", action="store_true")
+    ap.add_argument("--protegido", nargs="*", default=[], help="referencias protegidas para cruce invariante PDMX x Lakh")
+    ap.add_argument("--solo_marcar_protegidos", action="store_true", help="marca sospechosas sin excluirlas de la salida")
+    ap.add_argument("--umbral_lambda_protegido", type=int, default=16)
+    ap.add_argument("--resumen_eu_json", default="", help="ruta JSON para resumen publico EU AI Act")
+    ap.add_argument("--resumen_eu_md", default="", help="ruta Markdown para resumen publico EU AI Act")
     ap.add_argument("--resumen", default="", help="ruta JSON opcional con estadísticas de ingestión")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
@@ -747,6 +818,11 @@ def main(argv=None) -> int:
         umbral_jaccard=a.umbral_jaccard,
         limite=a.limite,
         exigir_licencia=a.exigir_licencia,
+        protegido=a.protegido or None,
+        excluir_protegidos=not a.solo_marcar_protegidos,
+        umbral_lambda_protegido=a.umbral_lambda_protegido,
+        resumen_eu_json=a.resumen_eu_json,
+        resumen_eu_md=a.resumen_eu_md,
     )
     if a.resumen:
         os.makedirs(os.path.dirname(a.resumen) or ".", exist_ok=True)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -421,24 +422,40 @@ class AjusteReferencia:
 
 
 def ajustar_referencia(vectores_ref: np.ndarray, k: int = 5) -> AjusteReferencia:
-    """Ajusta media, desviación estándar, anchos RBF y distancias k-NN sobre `R_ref`."""
-    X = np.asarray(vectores_ref, dtype=np.float64)
+    """Ajusta media, desviación estándar, anchos RBF y distancias k-NN sobre `R_ref` en memoria acotada."""
+    X = np.atleast_2d(np.asarray(vectores_ref, dtype=np.float64))
     media = X.mean(axis=0)
     escala = np.maximum(X.std(axis=0), 1e-6)
     Z = (X - media) / escala
 
-    diff = Z[:, None, :] - Z[None, :, :]
-    d2 = np.sum(diff * diff, axis=-1)
     n = Z.shape[0]
     k_eff = max(1, min(k, n - 1))
+    r2 = np.sum(Z * Z, axis=1, keepdims=True).T
+    dist_knn = np.zeros(n, dtype=np.float64)
+    bloque = 256
 
-    # Distancias sin la diagonal propia (0)
-    d2_sin_diag = d2 + np.eye(n, dtype=np.float64) * 1e18
-    part = np.partition(d2_sin_diag, kth=k_eff - 1, axis=1)[:, :k_eff]
-    dist_knn = np.sqrt(np.maximum(part, 0.0)).mean(axis=1)
+    if n <= 1:
+        dist_knn[:] = 0.0
+    else:
+        for i0 in range(0, n, bloque):
+            i1 = min(n, i0 + bloque)
+            Zb = Z[i0:i1]
+            z2b = np.sum(Zb * Zb, axis=1, keepdims=True)
+            d2b = np.maximum(0.0, z2b + r2 - 2.0 * (Zb @ Z.T))
+            filas_b = np.arange(i1 - i0)
+            d2b[filas_b, i0 + filas_b] = 1e18
+            part = np.partition(d2b, kth=k_eff - 1, axis=1)[:, :k_eff]
+            dist_knn[i0:i1] = np.sqrt(np.maximum(part, 0.0)).mean(axis=1)
 
-    tri = d2[np.triu_indices(n, k=1)]
-    mediana_d2 = float(np.median(tri)) if len(tri) else 1.0
+    Zs = Z if n <= 512 else Z[np.linspace(0, n - 1, 512, dtype=np.int64)]
+    ns = Zs.shape[0]
+    if ns <= 1:
+        mediana_d2 = 1.0
+    else:
+        zs2 = np.sum(Zs * Zs, axis=1, keepdims=True)
+        d2s = np.maximum(0.0, zs2 + zs2.T - 2.0 * (Zs @ Zs.T))
+        tri = d2s[np.triu_indices(ns, k=1)]
+        mediana_d2 = float(np.median(tri)) if len(tri) else 1.0
     mediana_d2 = max(mediana_d2, 1e-6)
     gammas = tuple(1.0 / (2.0 * mult * mediana_d2) for mult in (0.5, 1.0, 2.0, 4.0))
     return AjusteReferencia(media=media, escala=escala, z_ref=Z, gammas=gammas, dist_ref_knn=dist_knn)
@@ -548,6 +565,450 @@ def bootstrap_delta_auc(
         deltas[b] = auc_pareado(ra[ir], pa[ip]) - auc_pareado(rb[ir], pb[ip])
     lo, hi = float(np.quantile(deltas, 0.025)), float(np.quantile(deltas, 0.975))
     return {"delta_auc": float(obs), "ic95": [lo, hi]}
+
+
+@dataclass(frozen=True)
+class ReferenciaEstratificada:
+    """Referencia ECH estratificada por `(fuente, banda_compases, textura)` con respaldos."""
+
+    global_ref: AjusteReferencia
+    por_estrato: dict[tuple[str, str, str], AjusteReferencia]
+    por_estructura: dict[tuple[str, str], AjusteReferencia]
+    conteos: dict[tuple[str, str, str], int]
+    min_piezas: int
+    k: int
+
+
+def estrato_pieza(pieza: dict) -> tuple[str, str, str]:
+    """Devuelve el estrato `(fuente, banda_compases, textura)` de una pieza."""
+    fuente = str(pieza.get("fuente") or "desconocida")
+    if pieza.get("compases") and pieza.get("notas"):
+        n_comp = len(_compases_limpios(pieza)[0])
+    elif pieza.get("compases"):
+        n_comp = len(pieza["compases"])
+    else:
+        _, comp_s = a_segundos(pieza, max_compases=None)
+        n_comp = max(1, len(comp_s) - 1)
+    banda = "corta" if n_comp < 16 else "media" if n_comp < 32 else "larga"
+    n_partes = int(
+        pieza.get("partes")
+        or len({int(n[3]) for n in pieza.get("notas", [])})
+        or len({int(e[3]) for e in pieza.get("eventos_s", [])})
+        or 1
+    )
+    textura = "monofonica" if n_partes <= 1 else "polifonica"
+    return fuente, banda, textura
+
+
+def _matriz_ech(piezas: Sequence[dict], vectores: np.ndarray | None, max_compases: int | None) -> np.ndarray:
+    if vectores is not None:
+        return np.atleast_2d(np.asarray(vectores, dtype=np.float64))
+    if not piezas:
+        return np.empty((0, 24), dtype=np.float64)
+    return np.vstack([espectro_ech(p, max_compases=max_compases) for p in piezas])
+
+
+def ajustar_referencia_estratificada(
+    piezas_ref: Sequence[dict],
+    vectores_ref: np.ndarray | None = None,
+    k: int = 5,
+    min_piezas: int = 12,
+    max_compases: int | None = 64,
+) -> ReferenciaEstratificada:
+    """Ajusta referencias ECH por estrato exacto, estructura `(banda, textura)` y global."""
+    if not piezas_ref:
+        raise ValueError("piezas_ref no puede estar vacio")
+    X = _matriz_ech(piezas_ref, vectores_ref, max_compases=max_compases)
+    global_ref = ajustar_referencia(X, k=k)
+    grupos_est: dict[tuple[str, str, str], list[int]] = defaultdict(list)
+    grupos_struct: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for idx, p in enumerate(piezas_ref):
+        est = estrato_pieza(p)
+        grupos_est[est].append(idx)
+        grupos_struct[(est[1], est[2])].append(idx)
+
+    umbral_n = max(2, int(min_piezas))
+    por_estrato = {
+        est: ajustar_referencia(X[idxs], k=k)
+        for est, idxs in grupos_est.items()
+        if len(idxs) >= umbral_n
+    }
+    por_estructura = {
+        est_s: ajustar_referencia(X[idxs], k=k)
+        for est_s, idxs in grupos_struct.items()
+        if len(idxs) >= umbral_n
+    }
+    conteos = {est: len(idxs) for est, idxs in grupos_est.items()}
+    return ReferenciaEstratificada(
+        global_ref=global_ref,
+        por_estrato=por_estrato,
+        por_estructura=por_estructura,
+        conteos=conteos,
+        min_piezas=int(min_piezas),
+        k=int(k),
+    )
+
+
+def _clave_ajuste_estrato(
+    pieza: dict,
+    ref: ReferenciaEstratificada,
+) -> tuple[tuple[str, str, str] | tuple[str, str] | str, AjusteReferencia]:
+    est = estrato_pieza(pieza)
+    if est in ref.por_estrato:
+        return est, ref.por_estrato[est]
+    struct = (est[1], est[2])
+    if struct in ref.por_estructura:
+        return struct, ref.por_estructura[struct]
+    return "global", ref.global_ref
+
+
+def puntaje_anomalia_estratificado(
+    piezas: Sequence[dict],
+    ref: ReferenciaEstratificada,
+    vectores: np.ndarray | None = None,
+    max_compases: int | None = 64,
+) -> np.ndarray:
+    """Distancia k-NN en el estrato de cada pieza, normalizada por la mediana del estrato."""
+    if not piezas:
+        return np.empty(0, dtype=np.float64)
+    X = _matriz_ech(piezas, vectores, max_compases=max_compases)
+    salida = np.empty(len(piezas), dtype=np.float64)
+    por_grupo: dict[tuple[str, str, str] | tuple[str, str] | str, tuple[AjusteReferencia, list[int]]] = {}
+    for idx, p in enumerate(piezas):
+        clave, aj = _clave_ajuste_estrato(p, ref)
+        if clave not in por_grupo:
+            por_grupo[clave] = (aj, [])
+        por_grupo[clave][1].append(idx)
+
+    for aj, idxs in por_grupo.values():
+        crudos = puntaje_anomalia(X[idxs], aj, k=ref.k)
+        escala_n = max(float(np.median(aj.dist_ref_knn)), 1e-6)
+        salida[idxs] = crudos / escala_n
+    return salida
+
+
+def diagnostico_horizontes(vectores_gen: np.ndarray, ajuste: AjusteReferencia) -> dict:
+    """Descompone el desvio ECH en bandas `local` (1-4), `frase` (8-16) y `seccional` (32+)."""
+    X = np.atleast_2d(np.asarray(vectores_gen, dtype=np.float64))
+    Z = (X - ajuste.media) / ajuste.escala
+    n_h = max(1, Z.shape[1] // 3)
+    bandas_idx = {
+        "local": [v * n_h + j for v in range(3) for j in (0, 1, 2) if j < n_h],
+        "frase": [v * n_h + j for v in range(3) for j in (3, 4) if j < n_h],
+        "seccional": [v * n_h + j for v in range(3) for j in range(5, n_h)],
+    }
+    por_banda: dict[str, float] = {}
+    magnitud_banda: dict[str, float] = {}
+    for nombre, cols in bandas_idx.items():
+        if not cols:
+            por_banda[nombre] = 0.0
+            magnitud_banda[nombre] = 0.0
+        else:
+            sub = Z[:, cols]
+            por_banda[nombre] = float(np.mean(sub))
+            magnitud_banda[nombre] = float(np.mean(np.abs(sub)))
+
+    por_vista = {
+        nombre: float(np.mean(np.abs(Z[:, v * n_h : (v + 1) * n_h])))
+        for v, nombre in enumerate(("A", "B", "H"))
+        if (v + 1) * n_h <= Z.shape[1]
+    }
+    dominante = max(magnitud_banda, key=lambda b: magnitud_banda[b])
+    return {
+        "por_banda": por_banda,
+        "magnitud_banda": magnitud_banda,
+        "por_vista": por_vista,
+        "dominante": dominante,
+    }
+
+
+def _gram_mmd(ZX: np.ndarray, ZY: np.ndarray, gammas: tuple[float, ...]) -> np.ndarray:
+    Z = np.vstack([ZX, ZY])
+    zn = np.sum(Z * Z, axis=1, keepdims=True)
+    d2 = np.maximum(0.0, zn + zn.T - 2.0 * (Z @ Z.T))
+    K = np.zeros_like(d2)
+    for g in gammas:
+        K += np.exp(-g * d2)
+    K /= len(gammas)
+    return K
+
+
+def _mmd2_de_gram(K: np.ndarray, ix: np.ndarray, iy: np.ndarray) -> float:
+    Kxx = K[np.ix_(ix, ix)]
+    Kyy = K[np.ix_(iy, iy)]
+    Kxy = K[np.ix_(ix, iy)]
+    mx = ix[:, None] != ix[None, :]
+    my = iy[:, None] != iy[None, :]
+    nx = int(mx.sum())
+    ny = int(my.sum())
+    tx = float((Kxx * mx).sum() / nx) if nx > 0 else 0.0
+    ty = float((Kyy * my).sum() / ny) if ny > 0 else 0.0
+    return float(tx + ty - 2.0 * Kxy.mean())
+
+
+def _muestra_boot_indices(rng: np.random.Generator, low: int, high: int, size: int) -> np.ndarray:
+    v = rng.integers(low, high, size=size)
+    while size >= 2 and bool((v == v[0]).all()):
+        v = rng.integers(low, high, size=size)
+    return v
+
+
+def kad_forma_estratificado(
+    piezas_eval: Sequence[dict],
+    ref: ReferenciaEstratificada,
+    vectores_eval: np.ndarray | None = None,
+    n_perm: int = 200,
+    n_boot: int = 200,
+    semilla: int = 0,
+    max_compases: int | None = 64,
+) -> dict:
+    """KAD-forma estratificado (MMD² RBF ponderado por estrato con respaldo seguro para estratos chicos)."""
+    X_eval = _matriz_ech(piezas_eval, vectores_eval, max_compases=max_compases)
+    n_eval = len(X_eval)
+    if n_eval < 2:
+        diag0 = diagnostico_horizontes(X_eval, ref.global_ref) if n_eval else {
+            "por_banda": {"local": 0.0, "frase": 0.0, "seccional": 0.0},
+            "magnitud_banda": {"local": 0.0, "frase": 0.0, "seccional": 0.0},
+            "por_vista": {"A": 0.0, "B": 0.0, "H": 0.0},
+            "dominante": "local",
+        }
+        return {
+            "kad_mmd2": 0.0,
+            "p_valor": None,
+            "ic95": [0.0, 0.0],
+            "n_eval": n_eval,
+            "n_estratos_activos": 0,
+            "por_estrato": {},
+            "diagnostico_horizontes": diag0,
+        }
+
+    # Asignacion con respaldo escalonado garantizando m_s >= 2 en todo grupo activo
+    grupos: dict[tuple[str, str, str] | tuple[str, str] | str, list[int]] = defaultdict(list)
+    ajustes_grupo: dict[tuple[str, str, str] | tuple[str, str] | str, AjusteReferencia] = {"global": ref.global_ref}
+    for idx, p in enumerate(piezas_eval):
+        clave, aj = _clave_ajuste_estrato(p, ref)
+        grupos[clave].append(idx)
+        ajustes_grupo[clave] = aj
+
+    # 1) Estratos exactos de tamaño 1 caen a su estructura o a global
+    for clave in list(grupos):
+        if isinstance(clave, tuple) and len(clave) == 3 and len(grupos[clave]) < 2:
+            idxs = grupos.pop(clave)
+            struct = (clave[1], clave[2])
+            dest = struct if struct in ref.por_estructura else "global"
+            if struct in ref.por_estructura:
+                ajustes_grupo[dest] = ref.por_estructura[struct]
+            grupos[dest].extend(idxs)
+
+    # 2) Estructuras con menos de 2 piezas caen a global
+    for clave in list(grupos):
+        if isinstance(clave, tuple) and len(clave) == 2 and len(grupos[clave]) < 2:
+            idxs = grupos.pop(clave)
+            grupos["global"].extend(idxs)
+
+    # 3) Si global quedo unitario junto a otros grupos, absorber el grupo mas pequeno para asegurar m_global >= 2
+    if "global" in grupos and len(grupos["global"]) == 1:
+        otros = [k for k in grupos if k != "global" and grupos[k]]
+        if otros:
+            menor = min(otros, key=lambda k: len(grupos[k]))
+            grupos["global"].extend(grupos.pop(menor))
+    grupos = {k: v for k, v in grupos.items() if len(v) >= 2}
+    if not grupos:
+        grupos = {"global": list(range(n_eval))}
+        ajustes_grupo["global"] = ref.global_ref
+
+    estratos_info: list[dict] = []
+    por_estrato_dict: dict[str, dict] = {}
+    kad_obs = 0.0
+    diag_bandas = {"local": 0.0, "frase": 0.0, "seccional": 0.0}
+    diag_mag = {"local": 0.0, "frase": 0.0, "seccional": 0.0}
+    diag_vistas = {"A": 0.0, "B": 0.0, "H": 0.0}
+
+    for clave, idxs in grupos.items():
+        aj = ajustes_grupo[clave]
+        Z_ref = aj.z_ref
+        Z_eval = (X_eval[idxs] - aj.media) / aj.escala
+        n_r, m_s = len(Z_ref), len(Z_eval)
+        K = _gram_mmd(Z_ref, Z_eval, aj.gammas)
+        ix0 = np.arange(n_r)
+        iy0 = np.arange(n_r, n_r + m_s)
+        mmd_s = _mmd2_de_gram(K, ix0, iy0)
+        peso = m_s / float(n_eval)
+        kad_obs += peso * mmd_s
+
+        diag_s = diagnostico_horizontes(X_eval[idxs], aj)
+        for b in diag_bandas:
+            diag_bandas[b] += peso * diag_s["por_banda"][b]
+            diag_mag[b] += peso * diag_s["magnitud_banda"][b]
+        for v in diag_vistas:
+            diag_vistas[v] += peso * diag_s["por_vista"][v]
+
+        etiqueta = "|".join(clave) if isinstance(clave, tuple) else str(clave)
+        por_estrato_dict[etiqueta] = {
+            "n_ref": n_r,
+            "n_eval": m_s,
+            "peso": round(peso, 6),
+            "mmd2": float(mmd_s),
+            "diagnostico": diag_s,
+        }
+        estratos_info.append({"n_r": n_r, "m_s": m_s, "peso": peso, "K": K, "ix0": ix0, "iy0": iy0})
+
+    rng = np.random.default_rng(semilla)
+    p_val: float | None = None
+    if n_perm > 0:
+        mayores = 0
+        for _ in range(n_perm):
+            stat_b = 0.0
+            for info in estratos_info:
+                todos = rng.permutation(info["n_r"] + info["m_s"])
+                stat_b += info["peso"] * _mmd2_de_gram(info["K"], todos[: info["n_r"]], todos[info["n_r"] :])
+            if stat_b >= kad_obs:
+                mayores += 1
+        p_val = float((mayores + 1) / (n_perm + 1))
+
+    if n_boot > 0:
+        boots = np.empty(n_boot, dtype=np.float64)
+        for b in range(n_boot):
+            stat_b = 0.0
+            for info in estratos_info:
+                bx = _muestra_boot_indices(rng, 0, info["n_r"], info["n_r"])
+                by = _muestra_boot_indices(rng, info["n_r"], info["n_r"] + info["m_s"], info["m_s"])
+                stat_b += info["peso"] * _mmd2_de_gram(info["K"], bx, by)
+            boots[b] = stat_b
+        ic95 = [float(np.quantile(boots, 0.025)), float(np.quantile(boots, 0.975))]
+    else:
+        ic95 = [float(kad_obs), float(kad_obs)]
+
+    dom = max(diag_mag, key=lambda b: diag_mag[b])
+    return {
+        "kad_mmd2": float(kad_obs),
+        "p_valor": p_val,
+        "ic95": ic95,
+        "n_eval": n_eval,
+        "n_estratos_activos": len(estratos_info),
+        "por_estrato": por_estrato_dict,
+        "diagnostico_horizontes": {
+            "por_banda": diag_bandas,
+            "magnitud_banda": diag_mag,
+            "por_vista": diag_vistas,
+            "dominante": dom,
+        },
+    }
+
+
+def pieza_desde_interpretacion(
+    it,
+    inicios: Sequence[int],
+    largos: Sequence[int],
+    pieza_id: str = "interp",
+    fuente: str = "interp",
+) -> dict:
+    """Convierte una `Interpretacion` de `fuga.interprete` a diccionario continuo para ECH/coherencia."""
+    compases_s = (
+        [float(it.segundos(tk)) for tk in (list(inicios) + [inicios[-1] + largos[-1]])]
+        if inicios and largos
+        else []
+    )
+    eventos_s = [(float(t0), float(dur), int(p), int(part)) for t0, dur, p, _vel, part in it.eventos]
+    n_partes = len({int(e[4]) for e in it.eventos}) or 1
+    return {
+        "id": pieza_id,
+        "fuente": fuente,
+        "partes": n_partes,
+        "eventos_s": eventos_s,
+        "compases_s": compases_s,
+    }
+
+
+def _proyectar_en_reloj(t_s: float, comp_src: Sequence[float], comp_dst: Sequence[float]) -> float:
+    if len(comp_src) < 2 or len(comp_src) != len(comp_dst):
+        return t_s
+    idx = int(np.searchsorted(comp_src, t_s, side="right")) - 1
+    idx = max(0, min(len(comp_src) - 2, idx))
+    span = max(1e-9, comp_src[idx + 1] - comp_src[idx])
+    frac = (t_s - comp_src[idx]) / span
+    return float(comp_dst[idx] + frac * (comp_dst[idx + 1] - comp_dst[idx]))
+
+
+def coherencia_doble_salida(
+    partitura: dict,
+    ejecucion: dict,
+    tol_onset_s: float = 0.055,
+    max_compases: int | None = 64,
+) -> dict:
+    """Mide coherencia simbólica↔ejecución: Note-F1 alineado a compás y distancia estructural ECH."""
+    part_eval = partitura
+    if "notas" in partitura and "eventos_s" not in partitura:
+        fusionadas: dict[tuple[int, int, int], int] = {}
+        for on, dur, pit, part in partitura["notas"]:
+            clave = (int(part), int(on), int(pit))
+            d_i = max(1, int(dur))
+            if clave not in fusionadas or d_i > fusionadas[clave]:
+                fusionadas[clave] = d_i
+        notas_u = sorted((on, d, pit, part) for (part, on, pit), d in fusionadas.items())
+        part_eval = {**partitura, "notas": notas_u}
+
+    ev_p, comp_p = a_segundos(part_eval, max_compases=None)
+    ev_e, comp_e = a_segundos(ejecucion, max_compases=None)
+    comp_src = comp_p
+    comp_dst = comp_e
+    usar_proy = len(comp_p) >= 2 and len(comp_e) == len(comp_p)
+    if "notas" in part_eval and "compases" in part_eval and ejecucion.get("compases_s"):
+        inis_t, largos_t = compases_de(part_eval)
+        tpq_p = float(part_eval.get("tpq", 12) or 12)
+        seg_tk = 60.0 / (_tempo_bpm(part_eval) * tpq_p)
+        comp_tok_s = [float(tk) * seg_tk for tk in (inis_t + [inis_t[-1] + largos_t[-1]])]
+        if len(comp_tok_s) >= 2 and len(comp_tok_s) == len(ejecucion["compases_s"]):
+            comp_src = comp_tok_s
+            comp_dst = ejecucion["compases_s"]
+            usar_proy = True
+
+    por_pitch: dict[int, list[tuple[int, float]]] = defaultdict(list)
+    for idx_e, (t_e, _, p_e, _) in enumerate(ev_e):
+        por_pitch[int(p_e)].append((idx_e, float(t_e)))
+
+    usados: set[int] = set()
+    aciertos = 0
+    desvios_ms: list[float] = []
+    for t_p, _, p_p, _ in ev_p:
+        t_esp = _proyectar_en_reloj(float(t_p), comp_src, comp_dst) if usar_proy else float(t_p)
+        cands = por_pitch.get(int(p_p), [])
+        mejor_idx = None
+        mejor_dt = tol_onset_s + 1.0
+        for idx_e, t_e in cands:
+            if idx_e in usados:
+                continue
+            dt = abs(t_e - t_esp)
+            if dt <= tol_onset_s and dt < mejor_dt:
+                mejor_dt = dt
+                mejor_idx = idx_e
+        if mejor_idx is not None:
+            usados.add(mejor_idx)
+            aciertos += 1
+            desvios_ms.append(mejor_dt * 1000.0)
+
+    n_p, n_e = len(ev_p), len(ev_e)
+    prec = aciertos / n_e if n_e else (1.0 if n_p == 0 else 0.0)
+    rec = aciertos / n_p if n_p else (1.0 if n_e == 0 else 0.0)
+    f1 = (2.0 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0
+    desv_med = float(np.median(desvios_ms)) if desvios_ms else float("nan")
+
+    v_p = espectro_ech(part_eval, max_compases=max_compases)
+    v_e = espectro_ech(ejecucion, max_compases=max_compases)
+    dist_l2 = float(np.linalg.norm(v_e - v_p))
+    dist_rel = float(dist_l2 / max(float(np.linalg.norm(v_p)), 1e-9))
+
+    return {
+        "n_partitura": n_p,
+        "n_ejecucion": n_e,
+        "aciertos": aciertos,
+        "precision": float(prec),
+        "recall": float(rec),
+        "nota_f1": float(f1),
+        "desvio_mediano_ms": desv_med,
+        "distancia_ech_l2": dist_l2,
+        "distancia_ech_rel": dist_rel,
+    }
 
 
 # ------------------------------------------------------------------ escalera metamórfica

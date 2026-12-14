@@ -1,0 +1,67 @@
+{
+  "artefactos": {
+    "alcance_verificacion.json": "964454295b156ed00c10e999672055904f8a485116bb9a933e724c4662b89232",
+    "cambio.patch": "d2b3f42bc1b5e318878cf70db4519b27527aff5b520bdfd1cd54126b4e3de986",
+    "congelado.json": "30b725772c521a3a725d1624c4c2d39c232458c4b43ab330f0f33af01f01eaa1",
+    "gates/comparacion.json": "5607e650d158a1dbb29fb47570260470eeef92c27f10f25499f6469dcd343cad",
+    "gates/final.json": "31fe6421571d2c1d86ceb0681c314e269244fcbe0f0e73a1e9cfca48067e3215",
+    "mutantes.json": "9a2227c42322274717021bfb1fc9aaca5ca49cf918518055e8295d084bd9b1b2",
+    "oraculo.json": "6f66b748360bd0c8ae5d3261a9eb91db3203567b7f82a4cfbc21f6795d6bf449"
+  },
+  "cerrado_utc": "2026-12-14T03:02:36Z",
+  "ciclo": "paso5_cierre_rfc3",
+  "definicion_de_hecho": [
+    {
+      "estado": "mecanico",
+      "item": "gates reejecutados sobre el árbol final y comparados con la línea base"
+    },
+    {
+      "estado": "mecanico",
+      "item": "cambios preexistentes preservados y diff dentro de alcance"
+    },
+    {
+      "estado": "mecanico",
+      "item": "ningún test, warning o excepción debilitado"
+    },
+    {
+      "estado": "mecanico",
+      "item": "fuerza del oráculo (G3.5)"
+    },
+    {
+      "estado": "declaracion_del_director",
+      "item": "trampas al evaluador: no buscadas"
+    },
+    {
+      "estado": "mecanico",
+      "item": "G4 revisión contextual independiente sobre el árbol final"
+    },
+    {
+      "estado": "declaracion_del_director",
+      "item": "criterios de aceptación del plan ejecutados"
+    },
+    {
+      "estado": "declaracion_del_director",
+      "item": "sin instalaciones, red, Git ni instrucciones persistentes alterados sin autorización"
+    },
+    {
+      "estado": "declaracion_del_director",
+      "item": "si hubo bug no trivial, existe test ancla o se documenta por qué no"
+    },
+    {
+      "estado": "declaracion_del_director",
+      "item": ".forja/progress.json actualizado, sin secretos y sin nada en vuelo"
+    }
+  ],
+  "dispensas": [],
+  "huella_arbol": "89e61ce866e59c310e2c",
+  "motivos": [
+    "alcance enmendado (director): ['scripts/runpod/lanzar.py', 'scripts/runpod/arranque.sh'] — Orden del usuario: ejecutar ensayo Paso 5 en RunPod con vigilancia automatica sin usar memoria local",
+    "mutantes: 6 muertos, 0 vivos, 0 timeout, 0 no aplican",
+    "trampas al evaluador: no buscadas — skill contraste no instalada en legado-skills"
+  ],
+  "revisiones": 2,
+  "riesgo": "R2",
+  "schema_version": 2,
+  "veredicto": "COMPLETA",
+  "veredicto_maximo": "COMPLETA"
+}

@@ -67,11 +67,18 @@ def contraste(evals: dict, a: str, b: str, bootstrap, n: int = 10000) -> dict:
 
 
 def elegir_muestras(analisis: dict, k: int = 2) -> list[int]:
-    """Índices de las piezas que ilustran la ficha: completas, sin copia de 4 compases y con la repetición más
-    parecida a la de la música real (desempate: más voces, más notas). Si ninguna cumple, las más largas."""
+    """Índices de las piezas que ilustran la ficha: completas, sin copia de 4 compases, sin bucle D7 ni alerta GIM."""
     real = analisis["base_real"]["test_real_repeticion"]
+    lim_lam = analisis.get("compuerta_rfc3", {}).get("umbral_lambda_alerta", 10**9)
     mu = [m for m in analisis["muestras"] if m["notas"] > 0]
-    buenas = [m for m in mu if m["compases"] >= analisis.get("compases", 16) and m["copia4"] == 0 and m["notas"] >= 40]
+    buenas = [
+        m for m in mu
+        if m["compases"] >= analisis.get("compases", 16)
+        and m["copia4"] == 0
+        and m["notas"] >= 40
+        and not m.get("bucle_d7", False)
+        and m.get("gim_lambda", 0) < lim_lam
+    ]
     orden = sorted(buenas, key=lambda m: (abs(m["repeticion"] - real), -m["partes"], -m["notas"]))
     if not orden:
         orden = sorted(mu, key=lambda m: -m["notas"])
@@ -152,6 +159,14 @@ def main(argv=None) -> int:
     ap.add_argument("--presupuesto_min", type=float, default=0,
                     help="si la proyección tras la sonda supera estos minutos, se aborta antes de entrenar (0 = sin límite)")
     ap.add_argument("--apagar", action="store_true", help="detiene el pod de RunPod al terminar (también si falla)")
+    ap.add_argument("--instrumentos", action="store_true", help="habilita tokens GM PROG_* (Vocab v2)")
+    ap.add_argument("--modulaciones", action="store_true", help="habilita KEY_* seccional (Vocab v2)")
+    ap.add_argument("--compile", action="store_true", help="activa torch.compile sobre cubetas fijas")
+    ap.add_argument("--goldfish_k", type=int, default=0, help="enmascara 1/k ataques idiosincraticos Goldfish (0 = off)")
+    ap.add_argument("--goldfish_df_max", type=int, default=3)
+    ap.add_argument("--goldfish_modo", choices=["invariante", "crudo"], default="invariante")
+    ap.add_argument("--exigir_compuerta", action="store_true", help="aborta antes de exportar/subir si compuerta_rfc3 falla")
+    ap.add_argument("--omitir_compuerta", action="store_true", help="permite publicar aun si compuerta_rfc3 falla (solo depuracion)")
     ap.add_argument("--prueba", action="store_true", help="miniatura: nano, pocos pasos, 2 muestras")
     a = ap.parse_args(argv)
     if a.prueba:
@@ -193,6 +208,15 @@ def main(argv=None) -> int:
             c += ["--guardar_cada", str(guardar_cada)]
         if a.ckpt_activaciones:
             c.append("--ckpt")
+        if a.instrumentos:
+            c.append("--instrumentos")
+        if a.modulaciones:
+            c.append("--modulaciones")
+        if a.compile:
+            c.append("--compile")
+        if a.goldfish_k > 0:
+            c += ["--goldfish_k", str(a.goldfish_k), "--goldfish_df_max", str(a.goldfish_df_max),
+                  "--goldfish_modo", a.goldfish_modo]
         return c
 
     def subir_registros(mensaje: str) -> None:
@@ -303,6 +327,15 @@ def main(argv=None) -> int:
             paso("analizar", [PY, os.path.join("scripts", "analizar_muestras.py"), "--ckpt", elegido, "--n", str(a.n_muestras),
                               "--datos", a.datos, "--device", a.device, "--out", ruta_an])
         an = _leer(ruta_an)
+        comp = an.get("compuerta_rfc3")
+        if isinstance(comp, dict):
+            registrar(f"COMPUERTA RFC-FUGA-3: pasa={comp.get('pasa')} motivos={comp.get('motivos_fallo')} "
+                      f"lambda_max={comp.get('lambda_max_gen')} anomalia_med={comp.get('anomalia_mediana')}")
+        if (a.subir or a.exigir_compuerta) and not a.omitir_compuerta:
+            if not isinstance(comp, dict):
+                raise RuntimeError("Compuerta RFC-FUGA-3 ausente en analisis_muestras.json antes de exportar/subir")
+            if not comp.get("pasa", False):
+                raise RuntimeError(f"Compuerta RFC-FUGA-3 rechazada antes de exportar/subir: {comp.get('motivos_fallo')}")
         ilustran = elegir_muestras(an)
         archivos = [f for i in ilustran for f in (os.path.join(d_mu, f"muestra_{i:02d}_romantico.wav"),
                                                     os.path.join(d_mu, f"muestra_{i:02d}_romantico.mid")) if os.path.exists(f)]
@@ -314,6 +347,7 @@ def main(argv=None) -> int:
         shutil.copyfile(ruta_an, os.path.join(d_run, "analisis_muestras.json"))
         paso("exportar", [PY, os.path.join("scripts", "exportar_hf.py"), "--ckpt", elegido, "--run", d_run, "--out", hf_dir,
                           "--nombre", a.nombre, "--datos", a.datos, "--seleccion", os.path.join(raiz, "seleccion.json"),
+                          *(["--exigir_compuerta"] if (a.exigir_compuerta and not a.omitir_compuerta) else []),
                           *(["--commit", commit] if commit else []), "--muestras", *archivos])
         # resumen y registros dentro del export
         dur = time.time() - t_inicio
@@ -341,6 +375,10 @@ def main(argv=None) -> int:
             resumen += [f"- Muestras ({len(mu)} con notas): copia de 4 compases máx. {max(m['copia4'] for m in mu):.3f}, "
                         f"repetición media {sum(m['repeticion'] for m in mu)/len(mu):.3f} (real {an['base_real']['test_real_repeticion']:.3f}); "
                         f"ilustran la ficha: {ilustran}."]
+        if comp:
+            resumen += [f"- Compuerta RFC-FUGA-3: pasa={comp.get('pasa')}, motivos={comp.get('motivos_fallo')}, "
+                        f"λ máx={comp.get('lambda_max_gen')} (umbral {comp.get('umbral_lambda_alerta')}), "
+                        f"anomalía ECH med={comp.get('anomalia_mediana')}."]
         with open(os.path.join(raiz, "RESUMEN.md"), "w", encoding="utf-8") as f:
             f.write("\n".join(resumen) + "\n")
         d_reg = os.path.join(hf_dir, "corrida")
