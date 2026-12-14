@@ -93,42 +93,7 @@ PY
 "$PY" scripts/runpod/datos.py bajar
 hito "datos verificados; pasando los tests"
 if [ "$PLAN" = "ensayo_paso5" ]; then
-  if [ "$PLAN" = "final_v2" ]; then
   "$PY" -m pytest -q -x --ignore=tests/test_cadena_final.py
-  mkdir -p "$RAIZ_RUN"
-  hito "preparando corpus_v2 (corpus_pd + PDMX Zenodo CC0/PD deduplicado)"
-  subir_log
-  "$PY" scripts/preparar_corpus_v2.py --corpus_pd data/corpus_pd.jsonl --out data/corpus_v2.jsonl \
-    --max_pdmx "${FUGA_MAX_PDMX:-6000}" --resumen_eu_json "$RAIZ_RUN/resumen_eu_ai_act.json" \
-    --resumen_eu_md "$RAIZ_RUN/resumen_eu_ai_act.md" --stats_json "$RAIZ_RUN/corpus_v2_stats.json"
-  "$PY" - <<'PY' || true
-import os
-from huggingface_hub import HfApi
-api = HfApi()
-for fn in ("corpus_v2_stats.json", "resumen_eu_ai_act.json", "resumen_eu_ai_act.md"):
-    p = f"runs/final_v2/{fn}"
-    if os.path.exists(p):
-        api.upload_file(path_or_fileobj=p, path_in_repo=f"corridas/final_v2/{fn}",
-                        repo_id="esraderey/fuga-datos", repo_type="dataset", commit_message=f"v2: {fn}")
-PY
-  hito "corpus_v2 listo; lanzando cadena_final v2 en segundo plano"
-  subir_log
-  ARGS=(--plan final --raiz "$RAIZ_RUN" --device cuda --datos data/corpus_v2.jsonl
-        --cache cache/eco_rel_v2_1024.pkl --cache_test cache/test_eco_rel_v2_1024.pkl
-        --nombre "FUGA-S v2 eco_rel" --instrumentos --modulaciones --compile
-        --goldfish_k 4 --goldfish_df_max 3 --goldfish_modo invariante --exigir_compuerta
-        --precio_hora "$PRECIO" --registro_hf esraderey/fuga-datos
-        --presupuesto_min "$((MAX_HORAS * 60 - 25))")
-  if [ -n "$REPO_HF" ]; then ARGS+=(--subir "$REPO_HF"); fi
-  if [ "$APAGAR" = "1" ]; then ARGS+=(--apagar); fi
-  nohup "$PY" scripts/cadena_final.py "${ARGS[@]}" > "$RAIZ_RUN.salida.log" 2>&1 &
-  echo "$!" > "$RAIZ_RUN.pid"
-  hito "ARRANQUE OK: cadena final_v2 lanzada en segundo plano (PID $(cat "$RAIZ_RUN.pid"))"
-  subir_log
-  exit 0
-fi
-
-"$PY" -m pytest -q -x --ignore=tests/test_cadena_final.py
   if [ ! -f runs/eco_rel/modelo.pt ]; then
     "$PY" - <<'PY'
 import os, shutil
@@ -184,6 +149,11 @@ PY
   if [ "$APAGAR" = "1" ]; then ARGS+=(--apagar); fi
   nohup "$PY" scripts/cadena_final.py "${ARGS[@]}" > "$RAIZ_RUN.salida.log" 2>&1 &
   echo "$!" > "$RAIZ_RUN.pid"
+  sleep 3
+  if ! kill -0 "$(cat "$RAIZ_RUN.pid")" 2>/dev/null; then
+    cat "$RAIZ_RUN.salida.log" || true
+    exit 1
+  fi
   hito "ARRANQUE OK: cadena final_v2 lanzada en segundo plano (PID $(cat "$RAIZ_RUN.pid"))"
   subir_log
   exit 0

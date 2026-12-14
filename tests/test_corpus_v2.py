@@ -205,6 +205,66 @@ def test_construir_corpus_v2_streaming_y_dedup_sin_red(tmp_path):
     assert eu_json.exists() and eu_md.exists() and stats_p.exists()
 
 
+def test_construir_corpus_v2_crea_dir_tmp_inexistente_y_filtra_na(tmp_path, monkeypatch):
+    import shutil
+    prep = _cargar("preparar_corpus_v2")
+    mxl_ok = _crear_mxl_bytes(transp=0, modular=True)
+
+    tar_p = tmp_path / "mxl.tar.gz"
+    with tarfile.open(tar_p, "w:gz") as tf:
+        ti = tarfile.TarInfo("mxl/0/QmOk.mxl")
+        ti.size = len(mxl_ok)
+        tf.addfile(ti, io.BytesIO(mxl_ok))
+
+    csv_p = tmp_path / "PDMX.csv"
+    with open(csv_p, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(
+            f,
+            fieldnames=[
+                "mxl", "license", "license_url", "license_conflict",
+                "subset:no_license_conflict", "subset:all_valid",
+                "subset:rated_deduplicated", "tracks", "n_notes", "song_length.bars",
+            ],
+        )
+        w.writeheader()
+        w.writerow({
+            "mxl": "NA", "license": "cc-zero", "license_url": "", "license_conflict": "False",
+            "subset:no_license_conflict": "True", "subset:all_valid": "True",
+            "subset:rated_deduplicated": "True", "tracks": "40-73", "n_notes": "32", "song_length.bars": "4",
+        })
+        w.writerow({
+            "mxl": "./mxl/0/QmOk.mxl", "license": "publicdomain",
+            "license_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+            "license_conflict": "False", "subset:no_license_conflict": "True",
+            "subset:all_valid": "True", "subset:rated_deduplicated": "True",
+            "tracks": "40-73", "n_notes": "32", "song_length.bars": "4",
+        })
+
+    corpus_pd_p = tmp_path / "pd.jsonl"
+    corpus_pd_p.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(prep, "resolver_urls_zenodo", lambda: ("https://ejemplo/PDMX.csv", "https://ejemplo/mxl.tar.gz"))
+
+    def _fake_dl(url, dest):
+        src = csv_p if url.endswith("PDMX.csv") else tar_p
+        shutil.copyfile(src, dest)
+        return Path(dest)
+
+    monkeypatch.setattr(prep, "descargar_archivo", _fake_dl)
+    dir_inexistente = tmp_path / "no_existe" / "_tmp_pdmx"
+    out_p = tmp_path / "corpus_v2.jsonl"
+    stats = prep.construir_corpus_v2(
+        corpus_pd_ruta=corpus_pd_p,
+        out_ruta=out_p,
+        max_pdmx=5,
+        procs=1,
+        dir_tmp=dir_inexistente,
+    )
+    assert stats["n_pdmx_extraidas"] == 1
+    assert stats["n_final"] == 1
+    assert not list(dir_inexistente.iterdir())
+
+
 def test_runpod_especificacion_final_v2():
     lz = _cargar("lanzar", "scripts/runpod/lanzar.py")
     spec = lz.especificacion(

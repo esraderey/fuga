@@ -116,30 +116,61 @@ def seleccionar_candidatas_pdmx(
 
     with open(ruta_csv, encoding="utf-8", errors="replace", newline="") as f:
         lector = csv.DictReader(f)
-        if lector.fieldnames:
-            tiene_col_nc = "subset:no_license_conflict" in lector.fieldnames
+        fieldnames = set(lector.fieldnames or ())
+        tiene_col_nc = "subset:no_license_conflict" in fieldnames
+        tiene_col_av = "subset:all_valid" in fieldnames
+        tiene_col_tracks = "tracks" in fieldnames
         for row in lector:
             total_filas += 1
             mxl_raw = (row.get("mxl") or "").strip()
-            if not mxl_raw:
+            if not mxl_raw or not mxl_raw.lower().endswith(".mxl"):
                 continue
             con_mxl += 1
-            if _verdadero(row.get("license_conflict")):
-                rechazadas_lic += 1
-                continue
-            if tiene_col_nc and _falso_explicito(row.get("subset:no_license_conflict")):
+            if (
+                _verdadero(row.get("license_conflict"))
+                or _verdadero(row.get("has_paywall"))
+                or (tiene_col_nc and _falso_explicito(row.get("subset:no_license_conflict")))
+                or (tiene_col_av and _falso_explicito(row.get("subset:all_valid")))
+            ):
                 rechazadas_lic += 1
                 continue
             lic = f"{row.get('license') or row.get('licencia') or ''} {row.get('license_url') or ''}".strip()
             if not _PDMX.es_licencia_permisiva(lic):
                 rechazadas_lic += 1
                 continue
+            n_not_raw = str(row.get("n_notes") or "").strip()
+            if n_not_raw and n_not_raw.upper() != "NA":
+                try:
+                    n_not_csv = int(float(n_not_raw))
+                    if n_not_csv < 8 or n_not_csv > 4000:
+                        continue
+                except (TypeError, ValueError):
+                    pass
+            bars_raw = str(row.get("song_length.bars") or "").strip()
+            if bars_raw and bars_raw.upper() != "NA":
+                try:
+                    if int(float(bars_raw)) < 4:
+                        continue
+                except (TypeError, ValueError):
+                    pass
             rated_dedup = _verdadero(row.get("subset:rated_deduplicated"))
-            try:
-                n_tracks = int(float(row.get("n_tracks") or row.get("tracks") or 1))
-            except (TypeError, ValueError):
-                n_tracks = 1
-            prio = 0 if (rated_dedup and n_tracks >= 2) else (1 if rated_dedup else 2)
+            if tiene_col_tracks:
+                tracks_raw = str(row.get("tracks") or "").replace(",", "-")
+                tiene_inst_gm = any(tok.isdigit() and 0 < int(tok) < 128 for tok in tracks_raw.split("-"))
+            else:
+                try:
+                    n_tracks = int(float(row.get("n_tracks") or 1))
+                except (TypeError, ValueError):
+                    n_tracks = 1
+                tiene_inst_gm = n_tracks >= 2
+            if rated_dedup and tiene_inst_gm:
+                prio = 0
+            elif rated_dedup:
+                prio = 1
+            elif tiene_inst_gm:
+                prio = 2
+            else:
+                prio = 3
             norm_rel = Path(mxl_raw).as_posix().lstrip("./")
             filas_ok.append((prio, rnd.random(), norm_rel, lic))
 
@@ -274,6 +305,7 @@ def construir_corpus_v2(
     resumen_eu_json: str | Path = "",
     resumen_eu_md: str | Path = "",
     stats_json: str | Path = "",
+    dir_tmp: str | Path | None = None,
 ) -> dict:
     """Combina corpus_pd y PDMX limpio, deduplica por clúster invariante y genera métricas."""
     with open(corpus_pd_ruta, encoding="utf-8") as f:
@@ -287,7 +319,14 @@ def construir_corpus_v2(
             piezas_pdmx, stats_tar = extraer_mxl_streaming(mxl_tar, candidatas, max_pdmx=max_pdmx, procs=procs)
         else:
             url_csv, url_tar = resolver_urls_zenodo()
-            base_tmp = "/workspace/_tmp_pdmx" if os.path.isdir("/workspace") else None
+            if dir_tmp is not None:
+                base_tmp: str | None = str(dir_tmp)
+            elif os.path.isdir("/workspace"):
+                base_tmp = "/workspace/_tmp_pdmx"
+            else:
+                base_tmp = None
+            if base_tmp:
+                os.makedirs(base_tmp, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=base_tmp) as td:
                 td_p = Path(td)
                 csv_p = Path(pdmx_csv) if pdmx_csv else descargar_archivo(url_csv, td_p / "PDMX.csv")
